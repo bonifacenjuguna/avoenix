@@ -154,14 +154,16 @@ jobs:
           REMOTE="$(jq -r '.digest // ""' <<<"$ASSET" | sed 's/^sha256://')"
           [ -n "$REMOTE" ] && [ "$REMOTE" = "$(jq -r .sha256 "$MANIFEST")" ] || { echo "::error::Distribution APK SHA-256 mismatch or unavailable"; exit 1; }
 
-          # Rebuild the public landing page from the verified APK manifest and the source release notes.
-          node tools/release/distribution.mjs --manifest dl/version.json --notes dl/notes.md \
-            --output dl/distribution-README.md --source-repo "$GITHUB_REPOSITORY" --tag "$TAG"
+          # The rolling release page is the single home for the APK and original source notes.
+          gh release edit current --repo "$RELEASES_REPO" --title "Avoenix v$VERSION" --notes-file dl/notes.md
+
+          # README stays concise: current version, direct APK link and release-page link.
+          node tools/release/distribution.mjs --manifest dl/version.json --output dl/distribution-README.md
           README_CONTENT="$(base64 -w0 dl/distribution-README.md)"
           README_CURRENT="$(gh api "repos/$RELEASES_REPO/contents/README.md")"
           README_SHA="$(jq -r .sha <<<"$README_CURRENT")"
           gh api --method PUT "repos/$RELEASES_REPO/contents/README.md" \
-            -f message="docs(release): publish v$VERSION release page" \
+            -f message="docs(release): update latest download pointer to v$VERSION" \
             -f content="$README_CONTENT" -f sha="$README_SHA" >/dev/null
 
           # Keep exactly one APK asset in the rolling release; leave non-APK assets untouched.
