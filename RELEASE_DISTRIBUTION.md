@@ -123,12 +123,12 @@ Every later published stable release is mirrored through the same workflow. The 
 - A v0.0.3 installation can still discover the v0.0.4 source-repository release.
 - A v0.0.4 installation can fetch the public manifest and download the next update from `Avoenix-Releases`.
 
-## Planned cohesive change
+## Implementation status
 
-When integrating this into the active v0.0.4 working tree, keep the workflow, updater constants, updater tests, and this document together in one cohesive change. Preserve the project's commit convention; a suitable message is:
+The integration branch contains the workflow publishing step, latest-stable tag resolution, updater endpoint migration, strict APK asset-path allow-listing, regression tests, and this operating guide. The changes are grouped for a single squash merge with the message:
 
 ```text
 feat(release): publish updates through public distribution repository
 ```
 
-Do not create a separate progress commit. Run the relevant tests and inspect the final workflow diff before committing.
+The initial v0.0.3 APK is not copied manually or committed to Git. After the integration reaches `main`, the existing workflow push trigger will resolve and publish the latest stable release automatically.
