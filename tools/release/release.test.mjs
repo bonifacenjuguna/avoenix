@@ -258,9 +258,9 @@ test('distribution README stays concise and points to the current release', () =
   const run = spawnSync(process.execPath, [join(HERE, 'distribution.mjs'), '--manifest', manifestPath, '--output', outputPath], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
   const readme = readFileSync(outputPath, 'utf8');
-  assert.match(readme, /Latest stable release · v0\\.0\\.3/);
-  assert.match(readme, /Avoenix_v0\\.0\\.3\\.apk/);
-  assert.match(readme, /releases\\/tag\\/current/);
+  assert.ok(readme.includes('Latest stable release · v0.0.3'));
+  assert.ok(readme.includes('Avoenix_v0.0.3.apk'));
+  assert.ok(readme.includes('/releases/tag/current'));
   assert.doesNotMatch(readme, /SHA-256|permissions|certificate|What’s new/);
   assert.doesNotMatch(readme, /A release-specific change/);
 });
