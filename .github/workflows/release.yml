@@ -124,7 +124,7 @@ jobs:
           # A single rolling release is used for every app version. The tag never contains a version.
           if ! gh release view current --repo "$RELEASES_REPO" >/dev/null 2>&1; then
             gh release create current --repo "$RELEASES_REPO" --title "Avoenix — Current Release" \
-              --notes "Official rolling distribution release. The attached APK and version.json are maintained by the Avoenix release workflow." \\
+              --notes "Official rolling distribution release. The attached APK and version.json are maintained by the Avoenix release workflow." \
               --target "$BRANCH"
           fi
 
@@ -132,17 +132,17 @@ jobs:
           gh release upload current "$APK" --repo "$RELEASES_REPO" --clobber
 
           # Build the manifest only from metadata already validated by release.mjs.
-          jq --arg url "https://github.com/$RELEASES_REPO/releases/download/current/$APK_NAME" \\
-             --arg repo "$RELEASES_REPO" \\
-             '. + {url:$url, distributionRepository:$repo, distributionTag:"current"}' \\
+          jq --arg url "https://github.com/$RELEASES_REPO/releases/download/current/$APK_NAME" \
+             --arg repo "$RELEASES_REPO" \
+             '. + {url:$url, distributionRepository:$repo, distributionTag:"current"}' \
              "$MANIFEST" > dl/version.json
           CONTENT="$(base64 -w0 dl/version.json)"
           if CURRENT="$(gh api "repos/$RELEASES_REPO/contents/version.json" 2>/dev/null)"; then
             SHA="$(jq -r .sha <<<"$CURRENT")"
-            gh api --method PUT "repos/$RELEASES_REPO/contents/version.json" \\
+            gh api --method PUT "repos/$RELEASES_REPO/contents/version.json" \
               -f message="chore(release): publish $TAG manifest" -f content="$CONTENT" -f sha="$SHA" >/dev/null
           else
-            gh api --method PUT "repos/$RELEASES_REPO/contents/version.json" \\
+            gh api --method PUT "repos/$RELEASES_REPO/contents/version.json" \
               -f message="chore(release): publish $TAG manifest" -f content="$CONTENT" >/dev/null
           fi
 
