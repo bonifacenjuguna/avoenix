@@ -244,3 +244,49 @@ test('parseApksigner accepts current Android Build Tools V2 signer output', () =
   assert.equal(cert.sha256, '23f77b5b13c6046c1ec863fbd89ea3cf27c64daaf5b7cd0d9fbfbdf3fbdf48ca');
   assert.equal(cert.sha1, 'bc786e77cbab7c360c37071daf08d033841be444');
 });
+
+
+test('distribution README includes current APK metadata and links release notes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'avoenix-distribution-'));
+  const manifest = {
+    app: 'Avoenix',
+    package: 'com.avoenix.app',
+    version: '0.0.3',
+    versionCode: 4,
+    date: '2026-12-05',
+    minAndroid: '8.0',
+    minSdk: 26,
+    targetSdk: 34,
+    abis: ['arm64-v8a', 'armeabi-v7a'],
+    file: 'Avoenix_v0.0.3.apk',
+    size: 57328988,
+    sha256: '886bab570717126705cf1270cd0394326021550a5c52dffea4d6b22b8a3254bf',
+    url: 'https://github.com/bonifacenjuguna/Avoenix-Releases/releases/download/current/Avoenix_v0.0.3.apk',
+    signingCertSha1: 'AA:BB',
+    signingCertSha256: 'CC:DD',
+    permissions: ['android.permission.INTERNET']
+  };
+  const manifestPath = join(dir, 'version.json'), outputPath = join(dir, 'README.md');
+  writeFileSync(manifestPath, JSON.stringify(manifest));
+  const run = spawnSync(process.execPath, [join(HERE, 'distribution.mjs'), '--manifest', manifestPath, '--output', outputPath], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  const readme = readFileSync(outputPath, 'utf8');
+  assert.ok(readme.includes('Latest stable release'));
+  assert.ok(readme.includes('Avoenix_v0.0.3.apk'));
+  assert.ok(readme.includes(manifest.sha256));
+  assert.ok(readme.includes('com.avoenix.app'));
+  assert.ok(readme.includes('arm64-v8a'));
+  assert.ok(readme.includes('App information'));
+  assert.ok(readme.includes('Declared permissions'));
+  assert.ok(readme.includes('Signing certificate'));
+  assert.ok(readme.includes('android.permission.INTERNET'));
+  assert.ok(!readme.includes('regenerated automatically'));
+  assert.ok(readme.includes('/releases/tag/current'));
+  assert.ok(readme.includes('logo=android') && readme.includes('logo=kotlin') && readme.includes('logo=jetpackcompose'));
+  assert.ok(readme.includes('Download APK') && readme.includes('Release notes'));
+  assert.ok(readme.includes('```powershell') && readme.includes('```bash'));
+  assert.ok(readme.includes('sha256sum Avoenix_v0.0.3.apk'));
+  assert.ok(readme.includes('grouped by capability') && readme.includes('Connectivity (1)'));
+  assert.ok(readme.includes('SHA-1    AA:BB') && readme.includes('SHA-256  CC:DD'));
+  assert.doesNotMatch(readme, /A release-specific change/);
+});

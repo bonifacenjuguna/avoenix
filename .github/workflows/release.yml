@@ -16,8 +16,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag to (re)record, for example v0.0.2"
-        required: true
+        description: "Optional release tag; leave blank to use the latest published stable release"
+        required: false
 
 permissions:
   contents: write   # commit the generated files, edit release notes, upload the checksum file
@@ -33,12 +33,16 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.event.release.tag_name || inputs.tag || 'v0.0.3' }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag || '' }}
       BRANCH: ${{ github.event.repository.default_branch }}
     steps:
-      - name: Check the tag
+      - name: Resolve the latest published stable release
         run: |
+          if [ -z "$TAG" ]; then
+            TAG="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft == false and .prerelease == false)] | sort_by(.published_at) | last | .tag_name')"
+          fi
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Release tag '$TAG' must look like v1.2.3"; exit 1; }
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
           echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v4
@@ -105,3 +109,65 @@ jobs:
 
       - name: Confirm GitHub serves exactly what the README says
         run: node tools/release/release.mjs verify
+
+      - name: Publish the latest verified APK to Avoenix-Releases
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+          RELEASES_REPO: bonifacenjuguna/Avoenix-Releases
+        run: |
+          set -euo pipefail
+          MANIFEST="releases/latest.json"
+          APK="dl/$APK_NAME"
+          [ -s "$APK" ] || { echo "::error::Verified APK is missing"; exit 1; }
+          [ -n "$GH_TOKEN" ] || { echo "::error::RELEASES_REPO_TOKEN is not configured"; exit 1; }
+
+          # A single rolling release is used for every app version. The tag never contains a version.
+          if ! gh release view current --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+            gh release create current --repo "$RELEASES_REPO" --title "Avoenix — Current Release" \
+              --notes "Official rolling distribution release. The attached APK and version.json are maintained by the Avoenix release workflow." \
+              --target "$BRANCH"
+          fi
+
+          # Upload first. --clobber replaces the same asset name during re-runs.
+          gh release upload current "$APK" --repo "$RELEASES_REPO" --clobber
+
+          # Build the manifest only from metadata already validated by release.mjs.
+          jq --arg url "https://github.com/$RELEASES_REPO/releases/download/current/$APK_NAME" \
+             --arg repo "$RELEASES_REPO" \
+             '. + {url:$url, distributionRepository:$repo, distributionTag:"current"}' \
+             "$MANIFEST" > dl/version.json
+          CONTENT="$(base64 -w0 dl/version.json)"
+          if CURRENT="$(gh api "repos/$RELEASES_REPO/contents/version.json" 2>/dev/null)"; then
+            SHA="$(jq -r .sha <<<"$CURRENT")"
+            gh api --method PUT "repos/$RELEASES_REPO/contents/version.json" \
+              -f message="chore(release): publish $TAG manifest" -f content="$CONTENT" -f sha="$SHA" >/dev/null
+          else
+            gh api --method PUT "repos/$RELEASES_REPO/contents/version.json" \
+              -f message="chore(release): publish $TAG manifest" -f content="$CONTENT" >/dev/null
+          fi
+
+          # Verify the published asset against the source manifest before removing older APKs.
+          RELEASE="$(gh api "repos/$RELEASES_REPO/releases/tags/current")"
+          ASSET="$(jq -c --arg n "$APK_NAME" '.assets[] | select(.name == $n)' <<<"$RELEASE")"
+          [ -n "$ASSET" ] || { echo "::error::Distribution APK asset was not found"; exit 1; }
+          [ "$(jq -r .size <<<"$ASSET")" = "$(jq -r .size "$MANIFEST")" ] || { echo "::error::Distribution APK size mismatch"; exit 1; }
+          REMOTE="$(jq -r '.digest // ""' <<<"$ASSET" | sed 's/^sha256://')"
+          [ -n "$REMOTE" ] && [ "$REMOTE" = "$(jq -r .sha256 "$MANIFEST")" ] || { echo "::error::Distribution APK SHA-256 mismatch or unavailable"; exit 1; }
+
+          # The rolling release page is the single home for the APK and original source notes.
+          gh release edit current --repo "$RELEASES_REPO" --title "Avoenix v$VERSION" --notes-file dl/notes.md
+
+          # README stays concise: current version, direct APK link and release-page link.
+          node tools/release/distribution.mjs --manifest dl/version.json --output dl/distribution-README.md
+          README_CONTENT="$(base64 -w0 dl/distribution-README.md)"
+          README_CURRENT="$(gh api "repos/$RELEASES_REPO/contents/README.md")"
+          README_SHA="$(jq -r .sha <<<"$README_CURRENT")"
+          gh api --method PUT "repos/$RELEASES_REPO/contents/README.md" \
+            -f message="docs(release): update latest download pointer to v$VERSION" \
+            -f content="$README_CONTENT" -f sha="$README_SHA" >/dev/null
+
+          # Keep exactly one APK asset in the rolling release; leave non-APK assets untouched.
+          jq -r --arg keep "$APK_NAME" '.assets[] | select((.name | endswith(".apk")) and .name != $keep) | .id' <<<"$RELEASE" |
+          while read -r id; do [ -z "$id" ] || gh api --method DELETE "repos/$RELEASES_REPO/releases/assets/$id" >/dev/null; done
+
+          echo "Published $TAG as $APK_NAME to $RELEASES_REPO/current"
