@@ -21,9 +21,17 @@ class UpdateRulesTest {
     @Test fun `a link anywhere else is refused`() {
         listOf("http://github.com/bonifacenjuguna/Avoenix/releases/download/v1/a.apk", "https://evil.example/Avoenix.apk",
             "https://github.com/someoneelse/Avoenix/releases/download/v1/a.apk", "https://github.com/bonifacenjuguna/Avoenix-Releases/releases/download/current/../x.apk",
+            "https://github.com/bonifacenjuguna/Avoenix-Releases/releases/download/current/nested/a.apk",
+            "https://github.com/bonifacenjuguna/Avoenix-Releases/releases/download/current/a.apk?download=1",
             "https://github.com/bonifacenjuguna/Avoenix/releases/download/v1/a.zip").forEach { assertNull(it, UpdateRules.parse(json(url = it))) }
     }
 
+
+    @Test fun `updater endpoints are pinned to the public rolling distribution repository`() {
+        assertEquals("https://raw.githubusercontent.com/bonifacenjuguna/Avoenix-Releases/main/version.json", UpdateRules.MANIFEST_URL)
+        assertEquals("https://github.com/bonifacenjuguna/Avoenix-Releases/releases/download/current/", UpdateRules.RELEASE_PREFIX)
+        assertEquals("https://github.com/bonifacenjuguna/Avoenix-Releases/releases", UpdateRules.RELEASES_PAGE)
+    }
     @Test fun `bad version, bad hash and a foreign package are refused`() {
         assertNull(UpdateRules.parse(json(version = "latest"))); assertNull(UpdateRules.parse(json(version = "1.2"))); assertNull(UpdateRules.parse(json(s = "abc")))
         assertNull(UpdateRules.parse(json(pkg = "com.evil.app"))); assertNull(UpdateRules.parse("{")); assertNull(UpdateRules.parse(""))
