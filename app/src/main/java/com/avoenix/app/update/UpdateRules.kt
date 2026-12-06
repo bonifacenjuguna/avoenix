@@ -22,8 +22,11 @@ object UpdateRules {
     private val VERSION = Regex("^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$")
     private val HEX64 = Regex("^[0-9a-fA-F]{64}$")
 
-    fun urlAllowed(url: String): Boolean =
-        url.startsWith(RELEASE_PREFIX) && url.endsWith(".apk") && !url.contains("..") && !url.contains(' ') && url.length < 300
+    fun urlAllowed(url: String): Boolean {
+        if (!url.startsWith(RELEASE_PREFIX) || url.length >= 300) return false
+        val asset = url.removePrefix(RELEASE_PREFIX)
+        return asset.matches(Regex("^[A-Za-z0-9_-][A-Za-z0-9._-]*\\\\.apk$")) && !asset.contains("..")
+    }
 
     /** The manifest as a [ReleaseInfo], or null when anything the app relies on is missing or malformed. */
     fun parse(json: String): ReleaseInfo? = try {
