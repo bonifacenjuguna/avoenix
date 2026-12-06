@@ -248,7 +248,7 @@ export function renderLatestJson(db) {
   if (!r) return JSON.stringify({ app: db.app, published: false }, null, 2) + '\n';
   return JSON.stringify({
     app: db.app, package: r.package ?? db.packageName, version: r.version, versionCode: r.versionCode ?? null, date: r.date,
-    minAndroid: r.minAndroid, minSdk: r.minSdk ?? null, targetSdk: r.targetSdk ?? null,
+    minAndroid: r.minAndroid, minSdk: r.minSdk ?? null, targetSdk: r.targetSdk ?? null, abis: r.abis ?? null,
     file: assetOf(db, r), size: r.size, sha256: r.sha256,
     url: absUrl(db, r), signingCertSha1: r.certSha1 ? colonHex(r.certSha1) : db.signingSha1 ?? null,
     signingCertSha256: r.certSha256 ? colonHex(r.certSha256) : db.signingSha256 ? colonHex(db.signingSha256) : null,
