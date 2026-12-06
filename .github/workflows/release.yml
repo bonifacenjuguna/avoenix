@@ -154,6 +154,16 @@ jobs:
           REMOTE="$(jq -r '.digest // ""' <<<"$ASSET" | sed 's/^sha256://')"
           [ -n "$REMOTE" ] && [ "$REMOTE" = "$(jq -r .sha256 "$MANIFEST")" ] || { echo "::error::Distribution APK SHA-256 mismatch or unavailable"; exit 1; }
 
+          # Rebuild the public landing page from the verified APK manifest and the source release notes.
+          node tools/release/distribution.mjs --manifest dl/version.json --notes dl/notes.md \
+            --output dl/distribution-README.md --source-repo "$GITHUB_REPOSITORY" --tag "$TAG"
+          README_CONTENT="$(base64 -w0 dl/distribution-README.md)"
+          README_CURRENT="$(gh api "repos/$RELEASES_REPO/contents/README.md")"
+          README_SHA="$(jq -r .sha <<<"$README_CURRENT")"
+          gh api --method PUT "repos/$RELEASES_REPO/contents/README.md" \
+            -f message="docs(release): publish v$VERSION release page" \
+            -f content="$README_CONTENT" -f sha="$README_SHA" >/dev/null
+
           # Keep exactly one APK asset in the rolling release; leave non-APK assets untouched.
           jq -r --arg keep "$APK_NAME" '.assets[] | select((.name | endswith(".apk")) and .name != $keep) | .id' <<<"$RELEASE" |
           while read -r id; do [ -z "$id" ] || gh api --method DELETE "repos/$RELEASES_REPO/releases/assets/$id" >/dev/null; done
