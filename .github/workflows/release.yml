@@ -17,7 +17,7 @@ on:
     inputs:
       tag:
         description: "Optional release tag; leave blank to use the latest published stable release"
-        required: true
+        required: false
 
 permissions:
   contents: write   # commit the generated files, edit release notes, upload the checksum file
@@ -123,7 +123,7 @@ jobs:
 
           # A single rolling release is used for every app version. The tag never contains a version.
           if ! gh release view current --repo "$RELEASES_REPO" >/dev/null 2>&1; then
-            gh release create current --repo "$RELEASES_REPO" --title "Avoenix — Current Release" \\
+            gh release create current --repo "$RELEASES_REPO" --title "Avoenix — Current Release" \
               --notes "Official rolling distribution release. The attached APK and version.json are maintained by the Avoenix release workflow." \\
               --target "$BRANCH"
           fi
