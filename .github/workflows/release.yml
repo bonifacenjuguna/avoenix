@@ -105,3 +105,53 @@ jobs:
 
       - name: Confirm GitHub serves exactly what the README says
         run: node tools/release/release.mjs verify
+
+      - name: Publish the latest verified APK to Avoenix-Releases
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+          RELEASES_REPO: bonifacenjuguna/Avoenix-Releases
+        run: |
+          set -euo pipefail
+          MANIFEST="releases/latest.json"
+          APK="dl/$APK_NAME"
+          [ -s "$APK" ] || { echo "::error::Verified APK is missing"; exit 1; }
+          [ -n "$GH_TOKEN" ] || { echo "::error::RELEASES_REPO_TOKEN is not configured"; exit 1; }
+
+          # A single rolling release is used for every app version. The tag never contains a version.
+          if ! gh release view current --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+            gh release create current --repo "$RELEASES_REPO" --title "Avoenix — Current Release" \\
+              --notes "Official rolling distribution release. The attached APK and version.json are maintained by the Avoenix release workflow." \\
+              --target "$BRANCH"
+          fi
+
+          # Upload first. --clobber replaces the same asset name during re-runs.
+          gh release upload current "$APK" --repo "$RELEASES_REPO" --clobber
+
+          # Build the manifest only from metadata already validated by release.mjs.
+          jq --arg url "https://github.com/$RELEASES_REPO/releases/download/current/$APK_NAME" \\
+             --arg repo "$RELEASES_REPO" \\
+             '. + {url:$url, distributionRepository:$repo, distributionTag:"current"}' \\
+             "$MANIFEST" > dl/version.json
+          CONTENT="$(base64 -w0 dl/version.json)"
+          if CURRENT="$(gh api "repos/$RELEASES_REPO/contents/version.json" 2>/dev/null)"; then
+            SHA="$(jq -r .sha <<<"$CURRENT")"
+            gh api --method PUT "repos/$RELEASES_REPO/contents/version.json" \\
+              -f message="chore(release): publish $TAG manifest" -f content="$CONTENT" -f sha="$SHA" >/dev/null
+          else
+            gh api --method PUT "repos/$RELEASES_REPO/contents/version.json" \\
+              -f message="chore(release): publish $TAG manifest" -f content="$CONTENT" >/dev/null
+          fi
+
+          # Verify the published asset against the source manifest before removing older APKs.
+          RELEASE="$(gh api "repos/$RELEASES_REPO/releases/tags/current")"
+          ASSET="$(jq -c --arg n "$APK_NAME" '.assets[] | select(.name == $n)' <<<"$RELEASE")"
+          [ -n "$ASSET" ] || { echo "::error::Distribution APK asset was not found"; exit 1; }
+          [ "$(jq -r .size <<<"$ASSET")" = "$(jq -r .size "$MANIFEST")" ] || { echo "::error::Distribution APK size mismatch"; exit 1; }
+          REMOTE="$(jq -r '.digest // ""' <<<"$ASSET" | sed 's/^sha256://')"
+          [ -n "$REMOTE" ] && [ "$REMOTE" = "$(jq -r .sha256 "$MANIFEST")" ] || { echo "::error::Distribution APK SHA-256 mismatch or unavailable"; exit 1; }
+
+          # Keep exactly one APK asset in the rolling release; leave non-APK assets untouched.
+          jq -r --arg keep "$APK_NAME" '.assets[] | select((.name | endswith(".apk")) and .name != $keep) | .id' <<<"$RELEASE" |
+          while read -r id; do [ -z "$id" ] || gh api --method DELETE "repos/$RELEASES_REPO/releases/assets/$id" >/dev/null; done
+
+          echo "Published $TAG as $APK_NAME to $RELEASES_REPO/current"
