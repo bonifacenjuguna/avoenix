@@ -1,27 +1,43 @@
 #!/usr/bin/env node
 import { readFileSync, writeFileSync } from 'node:fs';
-const a=process.argv.slice(2), arg=n=>{const i=a.indexOf('--'+n);return i<0?null:a[i+1];};
-for(const n of ['manifest','notes','output','source-repo','tag'])if(!arg(n))throw Error('Missing --'+n);
-const m=JSON.parse(readFileSync(arg('manifest'),'utf8')), notes=readFileSync(arg('notes'),'utf8'), repo=arg('source-repo'), tag=arg('tag'), v=m.version;
-const q=String.fromCharCode(96), fence=q.repeat(3), esc=x=>String(x??'—').replaceAll('|','\\|').replaceAll(q,'\\'+q), mb=n=>(n/1048576).toFixed(1)+' MB';
-if(!/^\d+\.\d+\.\d+$/.test(v||'')||tag!=='v'+v||!/^[a-f0-9]{64}$/i.test(m.sha256||''))throw Error('Invalid release manifest');
-if(!m.url?.startsWith('https://github.com/bonifacenjuguna/Avoenix-Releases/releases/download/current/'))throw Error('Untrusted APK URL');
-if(!Array.isArray(m.permissions))throw Error('APK permissions missing');
-const labels={SYSTEM_ALERT_WINDOW:'Display over other apps',FOREGROUND_SERVICE:'Run a foreground service',FOREGROUND_SERVICE_SPECIAL_USE:'Foreground service (special use)',FOREGROUND_SERVICE_MEDIA_PROJECTION:'Foreground service (screen capture)',FOREGROUND_SERVICE_MICROPHONE:'Foreground service (microphone)',POST_NOTIFICATIONS:'Show notifications',RECEIVE_BOOT_COMPLETED:'Start after phone restarts',SCHEDULE_EXACT_ALARM:'Schedule exact alarms',INTERNET:'Network access',RECORD_AUDIO:'Record audio',READ_MEDIA_IMAGES:'Read photos',READ_MEDIA_VIDEO:'Read videos',READ_EXTERNAL_STORAGE:'Read shared storage (Android 12 and older)',WRITE_EXTERNAL_STORAGE:'Write shared storage (Android 9 and older)',VIBRATE:'Vibrate',WAKE_LOCK:'Keep the phone awake',ACCESS_BACKGROUND_LOCATION:'Access location in the background',ACCESS_COARSE_LOCATION:'Access approximate location',ACCESS_FINE_LOCATION:'Access precise location',ACCESS_NETWORK_STATE:'View network connectivity',BLUETOOTH_CONNECT:'Connect to Bluetooth devices',REQUEST_INSTALL_PACKAGES:'Request APK installation',USE_BIOMETRIC:'Use system biometrics',USE_FINGERPRINT:'Use fingerprint authentication'};
-const perm=p=>p.startsWith('android.permission.')?(labels[p.slice(19)]||p.slice(19)):'Avoenix internal permission (not requested directly from you)';
-const source='https://github.com/'+repo+'/releases/tag/'+tag;
-const body=notes.replace(/<!-- avoenix-verify:start -->[\s\S]*?<!-- avoenix-verify:end -->\s*/g,'').trim()||esc(m.summary||'See source release notes.');
-const perms=m.permissions.map(p=>'| '+q+esc(p)+q+' | '+esc(perm(p))+' |').join('\n');
-const cert1=m.signingCertSha1||'Not available',cert2=m.signingCertSha256||'Not available',abis=m.abis?.join(', ')||'Not specified';
-const date=m.publishedAt?m.publishedAt.replace('T',' ').replace(/Z$/,' UTC'):m.date;
-const lines=[
-'# Avoenix','','<p align="center"><strong>OFFICIAL ANDROID RELEASE</strong><br/><a href="'+source+'">Source release notes</a> · <a href="https://github.com/'+repo+'">Source repository</a></p>','',
-'<p align="center"><a href="'+m.url+'"><img src="https://img.shields.io/badge/Download-v'+v+'-18181B?style=for-the-badge&labelColor=3F3F46&logo=android&logoColor=3DDC84" alt="Download v'+v+'"/></a><br/><img src="https://img.shields.io/badge/Android-'+encodeURIComponent(m.minAndroid||'8.0')+'%2B-18181B?style=flat-square&labelColor=3F3F46"/> <img src="https://img.shields.io/badge/APK-'+encodeURIComponent(mb(m.size))+'-18181B?style=flat-square&labelColor=3F3F46"/> <img src="https://img.shields.io/badge/SHA--256-verified-18181B?style=flat-square&labelColor=3F3F46"/></p>','',
-'---','','## Latest release · v'+v,'',esc(m.summary),'','| Release detail | Value |','|---|---|','| Version | **v'+v+'** |','| Released | '+esc(date)+' |','| APK | ['+esc(m.file)+']('+m.url+') |','| Size | **'+mb(m.size)+'** |','| Minimum Android | **'+esc(m.minAndroid)+'+** |','| Package | '+q+esc(m.package)+q+' |','| Version code | '+esc(m.versionCode)+' |','| Minimum SDK | '+esc(m.minSdk??26)+' |','| Target SDK | '+esc(m.targetSdk)+' |','| ABIs | '+esc(abis)+' |','',
-'### Download','**[⬇ Download Avoenix v'+v+' — '+esc(m.file)+']('+m.url+')**','','### Full SHA-256','','Do not install the APK if its checksum differs.','',fence+'text',m.sha256+'  '+m.file,fence,'','**Windows (PowerShell)**',fence+'powershell','(Get-FileHash .\\'+m.file+' -Algorithm SHA256).Hash -eq "'+m.sha256.toUpperCase()+'"',fence,'','**Linux**',fence+'bash','echo "'+m.sha256+'  '+m.file+'" | sha256sum -c -',fence,'',
-'### Signing certificate','| Fingerprint | Value |','|---|---|','| SHA-1 | '+q+esc(cert1)+q+' |','| SHA-256 | '+q+esc(cert2)+q+' |','','---','','## What’s new in v'+v,'',body,'','[Read the original Avoenix release]('+source+').','','---','','## App permissions','','Declared permissions are read directly from this published APK.','','<details>','<summary><strong>View all '+m.permissions.length+' declared permissions</strong></summary>','','| Permission | Description |','|---|---|',perms,'','</details>','','---','','## About this repository','','This repository distributes **the latest stable Avoenix release only**. Each new stable release replaces the previous APK in the rolling '+q+'current'+q+' release. This README is regenerated automatically from verified APK metadata and the source release notes.','',
-'- [Latest APK release](https://github.com/bonifacenjuguna/Avoenix-Releases/releases/tag/current)','- [Machine-readable update manifest](https://raw.githubusercontent.com/bonifacenjuguna/Avoenix-Releases/main/version.json)','- [Avoenix source code](https://github.com/'+repo+')','',
-'<sub>Automatically generated from verified release metadata · Current version: v'+v+'.</sub>',''
-];
-writeFileSync(arg('output'),lines.join('\n'));
-console.log('Generated README for v'+v+' with '+m.permissions.length+' permissions.');
+
+const args = process.argv.slice(2);
+const get = (name) => {
+  const i = args.indexOf('--' + name);
+  return i < 0 ? null : args[i + 1];
+};
+for (const name of ['manifest', 'output']) {
+  if (!get(name)) throw new Error('Missing --' + name);
+}
+
+const manifest = JSON.parse(readFileSync(get('manifest'), 'utf8'));
+const version = String(manifest.version ?? '');
+const file = String(manifest.file ?? '');
+const url = String(manifest.url ?? '');
+if (!/^\d+\.\d+\.\d+$/.test(version) || !file.endsWith('.apk') ||
+    !url.startsWith('https://github.com/bonifacenjuguna/Avoenix-Releases/releases/download/current/')) {
+  throw new Error('Invalid verified distribution manifest');
+}
+
+const releaseUrl = 'https://github.com/bonifacenjuguna/Avoenix-Releases/releases/tag/current';
+const sourceUrl = 'https://github.com/bonifacenjuguna/Avoenix';
+const readme = `# Avoenix
+
+Official Android application.
+
+## Latest stable release · v${version}
+
+[**Download Avoenix v${version}**](${url})
+
+[Release notes, APK details and verification information](${releaseUrl})
+
+---
+
+- [All release information](${releaseUrl})
+- [Source repository](${sourceUrl})
+- [Machine-readable update manifest](https://raw.githubusercontent.com/bonifacenjuguna/Avoenix-Releases/main/version.json)
+
+This repository distributes the latest stable APK. The release page contains the APK and its matching release notes. This page is updated automatically whenever a new stable version is published.
+`;
+writeFileSync(get('output'), readme);
+console.log('Generated concise distribution README for v' + version);
