@@ -321,6 +321,7 @@ branding/       logo, mascot and README artwork
 | [Notification rules](docs/NOTIFICATION_RULES.md) | How a notification becomes a flow run, and its limits |
 | [Legal documents](legal/README.md) | Terms and policies feeding both the app and the website |
 | [Releases](releases/README.md) | Publishing a version (automatic README, checksums and website), verifying downloads |
+| [Public release distribution](RELEASE_DISTRIBUTION.md) | Rolling public APK release, version manifest, updater migration, and release workflow |
 
 </details>
 

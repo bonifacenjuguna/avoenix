@@ -2,7 +2,7 @@ package com.avoenix.app.update
 
 import org.json.JSONObject
 
-/** What releases/latest.json says about the newest published version. */
+/** What version.json says about the newest published version. */
 class ReleaseInfo(
     val version: String, val versionCode: Int?, val date: String, val file: String, val size: Long,
     val sha256: String, val url: String, val signingCertSha1: String?
@@ -13,17 +13,20 @@ class ReleaseInfo(
  * a version like 1.2.3, a 64-character SHA-256, and a download link on this project's own GitHub releases page.
  */
 object UpdateRules {
-    const val MANIFEST_URL = "https://raw.githubusercontent.com/bonifacenjuguna/Avoenix/main/releases/latest.json"
-    const val RELEASE_PREFIX = "https://github.com/bonifacenjuguna/Avoenix/releases/download/"
-    const val RELEASES_PAGE = "https://github.com/bonifacenjuguna/Avoenix/releases"
+    const val MANIFEST_URL = "https://raw.githubusercontent.com/bonifacenjuguna/Avoenix-Releases/main/version.json"
+    const val RELEASE_PREFIX = "https://github.com/bonifacenjuguna/Avoenix-Releases/releases/download/current/"
+    const val RELEASES_PAGE = "https://github.com/bonifacenjuguna/Avoenix-Releases/releases"
     const val PACKAGE = "com.avoenix.app"
     const val MAX_APK_BYTES = 200L * 1024 * 1024
 
     private val VERSION = Regex("^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$")
     private val HEX64 = Regex("^[0-9a-fA-F]{64}$")
 
-    fun urlAllowed(url: String): Boolean =
-        url.startsWith(RELEASE_PREFIX) && url.endsWith(".apk") && !url.contains("..") && !url.contains(' ') && url.length < 300
+    fun urlAllowed(url: String): Boolean {
+        if (!url.startsWith(RELEASE_PREFIX) || url.length >= 300) return false
+        val asset = url.removePrefix(RELEASE_PREFIX)
+        return asset.matches(Regex("""^[A-Za-z0-9_-][A-Za-z0-9._-]*\.apk$""")) && !asset.contains("..")
+    }
 
     /** The manifest as a [ReleaseInfo], or null when anything the app relies on is missing or malformed. */
     fun parse(json: String): ReleaseInfo? = try {
