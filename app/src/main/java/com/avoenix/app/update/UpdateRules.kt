@@ -25,7 +25,7 @@ object UpdateRules {
     fun urlAllowed(url: String): Boolean {
         if (!url.startsWith(RELEASE_PREFIX) || url.length >= 300) return false
         val asset = url.removePrefix(RELEASE_PREFIX)
-        return asset.matches(Regex("^[A-Za-z0-9_-][A-Za-z0-9._-]*\\\\.apk$")) && !asset.contains("..")
+        return asset.matches(Regex("""^[A-Za-z0-9_-][A-Za-z0-9._-]*\.apk$""")) && !asset.contains("..")
     }
 
     /** The manifest as a [ReleaseInfo], or null when anything the app relies on is missing or malformed. */
