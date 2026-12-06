@@ -2,7 +2,7 @@ package com.avoenix.app.update
 
 import org.json.JSONObject
 
-/** What releases/latest.json says about the newest published version. */
+/** What version.json says about the newest published version. */
 class ReleaseInfo(
     val version: String, val versionCode: Int?, val date: String, val file: String, val size: Long,
     val sha256: String, val url: String, val signingCertSha1: String?
@@ -13,9 +13,9 @@ class ReleaseInfo(
  * a version like 1.2.3, a 64-character SHA-256, and a download link on this project's own GitHub releases page.
  */
 object UpdateRules {
-    const val MANIFEST_URL = "https://raw.githubusercontent.com/bonifacenjuguna/Avoenix/main/releases/latest.json"
-    const val RELEASE_PREFIX = "https://github.com/bonifacenjuguna/Avoenix/releases/download/"
-    const val RELEASES_PAGE = "https://github.com/bonifacenjuguna/Avoenix/releases"
+    const val MANIFEST_URL = "https://raw.githubusercontent.com/bonifacenjuguna/Avoenix-Releases/main/version.json"
+    const val RELEASE_PREFIX = "https://github.com/bonifacenjuguna/Avoenix-Releases/releases/download/current/"
+    const val RELEASES_PAGE = "https://github.com/bonifacenjuguna/Avoenix-Releases/releases"
     const val PACKAGE = "com.avoenix.app"
     const val MAX_APK_BYTES = 200L * 1024 * 1024
 
