@@ -246,29 +246,21 @@ test('parseApksigner accepts current Android Build Tools V2 signer output', () =
 });
 
 
-test('public distribution README generator includes only the current verified release', () => {
+test('distribution README stays concise and points to the current release', () => {
   const dir = mkdtempSync(join(tmpdir(), 'avoenix-distribution-'));
   const manifest = {
-    version: '0.0.3', versionCode: 4, package: 'com.avoenix.app', date: '2026-12-05',
-    publishedAt: '2026-12-05T21:52:48Z', minAndroid: '8.0', minSdk: 26, targetSdk: 34,
-    file: 'Avoenix_v0.0.3.apk', size: 57328988,
-    sha256: '886bab570717126705cf1270cd0394326021550a5c52dffea4d6b22b8a3254bf',
-    url: 'https://github.com/bonifacenjuguna/Avoenix-Releases/releases/download/current/Avoenix_v0.0.3.apk',
-    signingCertSha1: SHA1,
-    signingCertSha256: '23:F7:7B:5B:13:C6:04:6C:1E:C8:63:FB:D8:9E:A3:CF:27:C6:4D:AA:F5:B7:CD:0D:9F:BF:BD:F3:FB:DF:48:CA',
-    permissions: ['android.permission.INTERNET', 'com.avoenix.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'],
-    abis: ['arm64-v8a', 'armeabi-v7a']
+    version: '0.0.3',
+    file: 'Avoenix_v0.0.3.apk',
+    url: 'https://github.com/bonifacenjuguna/Avoenix-Releases/releases/download/current/Avoenix_v0.0.3.apk'
   };
-  const manifestPath = join(dir, 'version.json'), notesPath = join(dir, 'notes.md'), outputPath = join(dir, 'README.md');
+  const manifestPath = join(dir, 'version.json'), outputPath = join(dir, 'README.md');
   writeFileSync(manifestPath, JSON.stringify(manifest));
-  writeFileSync(notesPath, '## Release notes\n\nA release-specific change.\n\n<!-- avoenix-verify:start -->generated block<!-- avoenix-verify:end -->');
-  const run = spawnSync(process.execPath, [join(HERE, 'distribution.mjs'), '--manifest', manifestPath, '--notes', notesPath, '--output', outputPath, '--source-repo', 'bonifacenjuguna/Avoenix', '--tag', 'v0.0.3'], { encoding: 'utf8' });
+  const run = spawnSync(process.execPath, [join(HERE, 'distribution.mjs'), '--manifest', manifestPath, '--output', outputPath], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
   const readme = readFileSync(outputPath, 'utf8');
-  assert.match(readme, /Latest release · v0\.0\.3/);
-  assert.match(readme, new RegExp(manifest.sha256));
-  assert.match(readme, /A release-specific change/);
-  assert.match(readme, /DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION/);
-  assert.doesNotMatch(readme, /generated block/);
-  assert.doesNotMatch(readme, /v0\.0\.2/);
+  assert.match(readme, /Latest stable release · v0\\.0\\.3/);
+  assert.match(readme, /Avoenix_v0\\.0\\.3\\.apk/);
+  assert.match(readme, /releases\\/tag\\/current/);
+  assert.doesNotMatch(readme, /SHA-256|permissions|certificate|What’s new/);
+  assert.doesNotMatch(readme, /A release-specific change/);
 });
