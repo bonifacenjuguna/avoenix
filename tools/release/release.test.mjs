@@ -261,14 +261,14 @@ test('public distribution README generator includes only the current verified re
   };
   const manifestPath = join(dir, 'version.json'), notesPath = join(dir, 'notes.md'), outputPath = join(dir, 'README.md');
   writeFileSync(manifestPath, JSON.stringify(manifest));
-  writeFileSync(notesPath, '## Release notes\\n\\nA release-specific change.\\n\\n<!-- avoenix-verify:start -->generated block<!-- avoenix-verify:end -->');
+  writeFileSync(notesPath, '## Release notes\n\nA release-specific change.\n\n<!-- avoenix-verify:start -->generated block<!-- avoenix-verify:end -->');
   const run = spawnSync(process.execPath, [join(HERE, 'distribution.mjs'), '--manifest', manifestPath, '--notes', notesPath, '--output', outputPath, '--source-repo', 'bonifacenjuguna/Avoenix', '--tag', 'v0.0.3'], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
   const readme = readFileSync(outputPath, 'utf8');
-  assert.match(readme, /Latest release · v0\\.0\\.3/);
+  assert.match(readme, /Latest release · v0\.0\.3/);
   assert.match(readme, new RegExp(manifest.sha256));
   assert.match(readme, /A release-specific change/);
   assert.match(readme, /DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION/);
   assert.doesNotMatch(readme, /generated block/);
-  assert.doesNotMatch(readme, /v0\\.0\\.2/);
+  assert.doesNotMatch(readme, /v0\.0\.2/);
 });
