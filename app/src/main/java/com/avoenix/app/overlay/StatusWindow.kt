@@ -12,6 +12,10 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import com.avoenix.app.R
 import com.avoenix.app.core.*
+import com.avoenix.app.debug.DebugHub
+import com.avoenix.app.debug.DebugMode
+import com.avoenix.app.debug.Phase
+import com.avoenix.app.debug.PauseReason
 
 /**
  * Second, independent overlay window: a small status pill shown only while a workflow runs or
@@ -53,7 +57,13 @@ class StatusWindow(
             background = kit.shape(col, kit.uniform(kit.dpf(4f)))
             layoutParams = LinearLayout.LayoutParams(kit.dp(8), kit.dp(8)).apply { rightMargin = kit.dp(10) }
         })
+        // a Flow Debugger session on the phone: the controls live here too, so they are reachable while the other app is in front
+        val dbg = DebugHub.session.value?.takeIf { wf != null && it.mode != DebugMode.SIMULATE && it.flow.id == wf.id }
+        val dbgState = dbg?.state?.value
+        val dbgPaused = dbgState?.phase == Phase.PAUSED
         val label = when {
+            dbg != null && dbgPaused -> "Paused: ${dbgState?.pause?.title.orEmpty()}"
+            dbg != null -> "Debugging: ${wf!!.name}"
             wf != null -> "Running: ${wf.name}"
             Core.observationPaused.value -> "Observation paused"
             else -> "Observing"
@@ -62,7 +72,18 @@ class StatusWindow(
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = kit.dp(180)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = kit.dp(6) }
         })
-        if (wf != null) {
+        if (dbg != null) {
+            val failure = dbgState?.pause?.reason == PauseReason.FAILURE
+            if (dbgPaused && !failure) {
+                pill.addView(kit.iconButton(R.drawable.ic_play, "Continue", p.ok, 18, 40) { dbg.resume() })
+                pill.addView(kit.text("Step", Kit.Style.ACTION).apply {
+                    setPadding(kit.dp(8), kit.dp(8), kit.dp(10), kit.dp(8)); setOnClickListener { dbg.stepOver() }
+                })
+            } else if (!dbgPaused) {
+                pill.addView(kit.iconButton(R.drawable.ic_pause, "Pause before the next step", p.text, 18, 40) { dbg.requestPause() })
+            }
+            pill.addView(kit.iconButton(R.drawable.ic_stop, "Stop debugging", p.danger, 18, 40) { dbg.abort() })
+        } else if (wf != null) {
             pill.addView(kit.iconButton(R.drawable.ic_stop, "Emergency stop", p.danger, 18, 40) { Core.emit(CoreEvent.EmergencyStop) })
         } else {
             pill.addView(kit.iconButton(if (Core.observationPaused.value) R.drawable.ic_play else R.drawable.ic_pause,

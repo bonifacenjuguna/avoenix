@@ -90,7 +90,7 @@ fun AnalysisScreen(onBack: () -> Unit) {
         ScrollableTabRow(selectedTabIndex = tab, edgePadding = 12.dp, containerColor = MaterialTheme.colorScheme.background) {
             TABS.forEachIndexed { i, t ->
                 val n = TAB_AREA[i]?.let { a -> visible(a).count { it.severity >= AaiSeverity.LOW } } ?: 0
-                Tab(selected = tab == i, onClick = { tab = i }, text = { Text(if (n > 0) "$t · $n" else t, maxLines = 1) })
+                AvTab(selected = tab == i, onClick = { tab = i }, text = { Text(if (n > 0) "$t · $n" else t, maxLines = 1) })
             }
         }
         if (r == null) {
@@ -99,7 +99,7 @@ fun AnalysisScreen(onBack: () -> Unit) {
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (focusName != null) item(key = "focus") {
-                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer) {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Showing only \"$focusName\"", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         TextButton(onClick = { AaiNav.focusFlowId = null }) { Text("Show all") }

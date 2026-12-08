@@ -65,6 +65,19 @@
     try { localStorage.setItem('avx-theme', next); } catch (e) { /* private mode */ }
   }
 
+  // ---------- loading and error screens ----------
+  function loading() { return h('div', { class: 'ad-loading', role: 'status' }, [h('div', { class: 'ad-ring', 'aria-hidden': 'true' }), h('span', { text: 'Loading the dashboard…' })]); }
+  function loadFailed(status) {
+    mount(h('div', { class: 'ad-gate' }, h('div', { class: 'ad-gate-card' }, [
+      h('h1', { text: 'Could not load the dashboard' }),
+      h('p', { class: 'ad-sub', text: 'The server answered with an error' + (status ? ' (' + status + ')' : '') + '. Your data is safe. Try again, or sign out and back in.' }),
+      h('div', { class: 'ad-gate-actions' }, [
+        h('button', { class: 'ad-go', type: 'button', text: 'Try again', onclick: function () { mount(loading()); loadDash(); } }),
+        h('button', { class: 'ad-pill', type: 'button', text: 'Sign out', onclick: logout })
+      ])
+    ])));
+  }
+
   // ---------- gate: setup notice and login ----------
   function gate(inner) {
     return h('div', { class: 'ad-gate' }, h('div', { class: 'ad-gate-card', id: 'card' }, inner));
@@ -80,12 +93,12 @@
     var user = h('input', { class: 'ad-input', name: 'username', type: 'text', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', required: true, 'aria-label': 'Username' });
     var pass = h('input', { class: 'ad-input', name: 'password', type: 'password', autocomplete: 'current-password', required: true, 'aria-label': 'Password' });
     var eye = h('button', { type: 'button', text: 'Show', 'aria-label': 'Show or hide the password', onclick: function () { var on = pass.type === 'password'; pass.type = on ? 'text' : 'password'; eye.textContent = on ? 'Hide' : 'Show'; } });
-    var err = h('div', { class: 'ad-err', role: 'alert' });
+    var err = h('div', { class: 'ad-err', role: 'alert', id: 'login-err' });
     var go = h('button', { class: 'ad-go', type: 'submit', text: 'Unlock' });
     var form = h('form', { class: 'ad-form', novalidate: true, onsubmit: function (ev) {
       ev.preventDefault();
       if (!user.value || !pass.value) { err.textContent = 'Both fields, please.'; return; }
-      go.disabled = true; go.textContent = 'Checking…'; err.textContent = '';
+      go.disabled = true; go.textContent = 'Checking…'; err.textContent = ''; user.removeAttribute('aria-invalid'); pass.removeAttribute('aria-invalid');
       api('/api/admin/login', { method: 'POST', body: { username: user.value, password: pass.value } }).then(function (r) {
         var card = document.getElementById('card');
         if (r.ok) {
@@ -95,6 +108,7 @@
           return;
         }
         card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
+        if (r.status === 401) { user.setAttribute('aria-invalid', 'true'); pass.setAttribute('aria-invalid', 'true'); }
         go.disabled = false; go.textContent = 'Unlock'; pass.value = ''; pass.focus();
         if (r.status === 429) { var m = Math.ceil((r.json.retryAfter || 60) / 60); document.getElementById('say').textContent = 'Too many tries. I am guarding the door.'; err.textContent = 'Locked for about ' + m + ' min. Try again then.'; }
         else if (r.status === 401) { document.getElementById('say').textContent = 'Hmm, that is not the secret handshake.'; err.textContent = 'Wrong username or password.'; }
@@ -119,10 +133,10 @@
   function loadDash() {
     return api('/api/admin/data').then(function (r) {
       if (r.status === 401) { stopRefresh(); return boot(); }
-            if (!r.ok) { toast('Could not load data (' + r.status + ')'); return; }
+      if (!r.ok) { loadFailed(r.status); return; }
       state.data = r.json; state.google = r.json.google !== false; render();
       if (!state.timer) state.timer = setInterval(function () { if (!document.hidden && !document.querySelector('.ad-veil')) refresh(true); }, 60000);
-    }).catch(function () { toast('No connection'); });
+    }).catch(function () { loadFailed(0); });
   }
   function stopRefresh() { clearInterval(state.timer); state.timer = null; }
   function refresh(quiet) {
@@ -201,11 +215,15 @@
     if (mx === mn) mx = mn + 1;
     var X = function (i) { return 8 + i * (W - 16) / (n - 1); }, Y = function (v) { return pt + (H - pt - pb) * (1 - (v - mn) / (mx - mn)); };
     var pts = vals.map(function (v, i) { return X(i).toFixed(1) + ' ' + Y(v).toFixed(1); });
+    var mid = (mx + mn) / 2, ticks = [mx, mid, mn];
     var svg = s('svg', { class: 'ad-trend', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': (total ? 'Total users' : 'New users per day') + ', last ' + state.range + ' days', preserveAspectRatio: 'none' }, [
-      s('defs', null, s('linearGradient', { id: 'adGrad', x1: '0', y1: '0', x2: '0', y2: '1' }, [s('stop', { offset: '0', class: 'stop-a' }), s('stop', { offset: '1', class: 'stop-b' })])),
+      s('path', { class: 'grid', d: ticks.map(function (v) { return 'M0 ' + Y(v).toFixed(1) + ' H' + W; }).join(' ') }),
       s('path', { class: 'area', d: 'M' + pts[0] + ' L' + pts.join(' L') + ' L' + X(n - 1) + ' ' + (H - pb) + ' L' + X(0) + ' ' + (H - pb) + 'Z' }),
       s('path', { class: 'ln', d: 'M' + pts.join(' L') })
     ]);
+    var yaxis = h('div', { class: 'ad-yaxis', 'aria-hidden': 'true' }, ticks.map(function (v, i) {
+      var el = h('span', { text: nf.format(Math.round(v)) }); el.style.top = (Y(v) / H * 100) + '%'; return (i === 1 && v % 1 !== 0) ? null : el;
+    }));
     var tip = h('div', { class: 'ad-tip', hidden: true }), dot = h('i', { class: 'ad-dot', hidden: true }), box = h('div', { class: 'ad-chartbox' }, [svg, dot, tip]);
     var fmt = function (t) { return new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' }); };
     box.addEventListener('pointermove', function (e) {
@@ -214,7 +232,7 @@
       tip.className = 'ad-tip' + (i < 2 ? ' l' : i > n - 3 ? ' r' : ''); tip.textContent = fmt(days[i].day) + ': ' + nf.format(vals[i]) + (total ? ' users' : ' new');
     });
     box.addEventListener('pointerleave', function () { dot.hidden = tip.hidden = true; });
-    return h('div', null, [box, h('div', { class: 'ad-axis' }, [h('span', { text: fmt(days[0].day) }), h('span', { text: fmt(days[n - 1].day) })])]);
+    return h('div', { class: 'ad-plot' }, [yaxis, box, h('div', { class: 'ad-axis' }, [h('span', { text: fmt(days[0].day) }), h('span', { text: fmt(days[n - 1].day) })])]);
   }
   function hero(d) {
     var t = d.totals, big = h('b', { class: 'ad-big', text: nf.format(t.users) }); countUp(big, t.users);
@@ -260,8 +278,9 @@
 
   // ---------- views ----------
   function overviewView(d) {
-    return [hero(d), h('div', { class: 'ad-grid' }, [
-      card('Needs attention', 'Pick one to see who.', insights(d)), card('Latest activity', 'Joins and last-seen times.', feed(d)),
+    return [hero(d), h('div', { class: 'ad-grid two' }, [
+      card('Needs attention', 'Pick one to see who.', insights(d)), card('Latest activity', 'Joins and last-seen times.', feed(d))]),
+      h('div', { class: 'ad-grid three' }, [
       card('Countries', 'From the connection, not the phone’s location.', barList(d.countries, 'No data yet.')),
       card('App versions', 'Share of installs.', barList(d.versions, 'No data yet.')), card('Android versions', 'Installs by release.', barList(d.android, 'No data yet.'))])];
   }
@@ -293,7 +312,7 @@
       return h('button', { class: 'ad-chip', type: 'button', 'aria-pressed': String(state.filter === c[0]), onclick: function () { state.filter = c[0]; state.page = 0; renderTable(); } }, [c[1], h('i', { text: String(all.filter(function (u) { return match(u, c[0]); }).length) })]);
     }));
     var th = function (label, key) {
-      return h('th', { scope: 'col', 'aria-sort': state.sort === key ? (state.dir > 0 ? 'ascending' : 'descending') : false, onclick: function () { if (state.sort === key) state.dir *= -1; else { state.sort = key; state.dir = key === 'name' || key === 'country' ? 1 : -1; } renderTable(); } }, label + (state.sort === key ? (state.dir > 0 ? ' ↑' : ' ↓') : ''));
+      return h('th', { scope: 'col', 'aria-sort': state.sort === key ? (state.dir > 0 ? 'ascending' : 'descending') : false }, h('button', { class: 'ad-sort', type: 'button', onclick: function () { if (state.sort === key) state.dir *= -1; else { state.sort = key; state.dir = key === 'name' || key === 'country' ? 1 : -1; } renderTable(); } }, label + (state.sort === key ? (state.dir > 0 ? ' ↑' : ' ↓') : '')));
     };
     var allOn = shown.length && shown.every(function (u) { return state.sel.has(u.sub); });
     var master = h('input', { type: 'checkbox', 'aria-label': 'Select everyone on this page', checked: allOn, onchange: function (e) { shown.forEach(function (u) { if (e.target.checked) state.sel.add(u.sub); else state.sel.delete(u.sub); }); renderTable(); } });
@@ -309,10 +328,12 @@
     });
     var table = h('table', { class: 'ad-table' }, [
       h('thead', null, h('tr', null, [h('th', { class: 'ck', scope: 'col' }, master), th('User', 'name'), th('Status', 'lastSeen'), th('Joined', 'createdAt'), th('Last seen', 'lastSeen'), th('App', 'version'), h('th', { scope: 'col', text: 'Device' }), th('Country', 'country')])),
-      h('tbody', null, rows.length ? rows : h('tr', null, h('td', { colspan: '8', class: 'ad-empty', text: all.length ? 'No one matches those filters.' : 'No one has signed in yet. The first sign-in will show up here.' })))
+      h('tbody', null, rows.length ? rows : h('tr', null, h('td', { colspan: '8', class: 'ad-empty' }, all.length
+        ? [h('b', { text: 'No one matches those filters' }), h('span', { text: 'Try a different search, or show everyone again.' }), h('div', null, h('button', { class: 'ad-pill', type: 'button', text: 'Clear filters', onclick: function () { state.q = ''; state.filter = 'all'; state.country = ''; state.page = 0; renderTable(); } }))]
+        : [h('b', { text: 'No one has signed in yet' }), h('span', { text: 'The first sign-in will show up here.' })])))
     ]);
     var bulk = state.sel.size ? h('div', { class: 'ad-bulk', role: 'region', 'aria-label': 'Selected users' }, [h('b', { text: nf.format(state.sel.size) + ' selected' }), h('span', { class: 'ad-spacer' }),
-      h('button', { class: 'ad-pill', type: 'button', onclick: function () { exportCsv(selected()); } }, [icon(I.down), 'Export']), h('button', { class: 'ad-pill', type: 'button', text: 'Delete', onclick: bulkDelete }), h('button', { class: 'ad-pill', type: 'button', text: 'Clear', onclick: function () { state.sel.clear(); renderTable(); } })]) : null;
+      h('button', { class: 'ad-pill', type: 'button', onclick: function () { exportCsv(selected()); } }, [icon(I.down), 'Export']), h('button', { class: 'ad-pill soft-danger', type: 'button', text: 'Delete', onclick: bulkDelete }), h('button', { class: 'ad-pill text', type: 'button', text: 'Clear', onclick: function () { state.sel.clear(); renderTable(); } })]) : null;
     var pager = h('div', { class: 'ad-pager' }, [h('span', { text: nf.format(list.length) + ' of ' + nf.format(all.length) + ' users' }), h('span', { class: 'ad-pages' }, [
       h('button', { class: 'ad-pill', type: 'button', text: 'Previous', disabled: state.page === 0, onclick: function () { state.page--; renderTable(); } }), h('span', { text: 'Page ' + (state.page + 1) + ' of ' + pages }),
       h('button', { class: 'ad-pill', type: 'button', text: 'Next', disabled: state.page >= pages - 1, onclick: function () { state.page++; renderTable(); } })])]);
@@ -324,13 +345,13 @@
     if (keep) { var i = document.querySelector('#users input[type=search]'); i.focus(); i.setSelectionRange(pos, pos); }
   }
   function bulkDelete() {
-    var us = selected(), input = h('input', { class: 'ad-input', placeholder: 'Type DELETE', 'aria-label': 'Type DELETE to confirm', autocomplete: 'off' }), n = 0;
-    var go = h('button', { class: 'ad-pill', type: 'button', text: 'Delete ' + us.length + ' forever', disabled: true, onclick: function () {
+    var us = selected(), input = h('input', { class: 'ad-input', placeholder: 'Type DELETE', 'aria-label': 'Type DELETE to confirm', autocomplete: 'off', spellcheck: 'false' }), n = 0;
+    var go = h('button', { class: 'ad-pill danger', type: 'button', text: 'Delete ' + us.length + ' forever', disabled: true, onclick: function () {
       go.disabled = true;
       us.reduce(function (p, u) { return p.then(function () { return api('/api/admin/users?sub=' + encodeURIComponent(u.sub), { method: 'DELETE' }).then(function (r) { if (r.ok) n++; }); }); }, Promise.resolve()).then(function () { closeVeil(); state.sel.clear(); toast(n + ' deleted'); refresh(true); });
     } });
     input.addEventListener('input', function () { go.disabled = input.value !== 'DELETE'; });
-    veil(h('div', { class: 'ad-dialog', role: 'alertdialog', 'aria-label': 'Confirm delete' }, [h('h2', { text: 'Delete ' + us.length + ' users?' }), h('p', { text: 'This removes their records and install links from the server. It cannot be undone. They appear again if they sign in again.' }), input, h('div', { class: 'ad-row' }, [h('button', { class: 'ad-pill', type: 'button', text: 'Cancel', onclick: closeVeil }), go])]), true);
+    veil(h('div', { class: 'ad-dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'dlg-t', 'aria-describedby': 'dlg-d' }, [h('h2', { id: 'dlg-t', text: 'Delete ' + us.length + ' users?' }), h('p', { id: 'dlg-d', text: 'This removes their records and install links from the server. It cannot be undone. They appear again if they sign in again.' }), input, h('div', { class: 'ad-row' }, [h('button', { class: 'ad-pill text', type: 'button', text: 'Cancel', onclick: closeVeil }), go])]), true);
     input.focus();
   }
 
@@ -391,11 +412,18 @@
   function copyBtn(text) {
     return h('button', { class: 'ad-copy', type: 'button', text: 'Copy', onclick: function () { (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { toast('Copied'); }, function () { toast('Copy not allowed here'); }); } });
   }
-  function closeVeil() { var v = document.querySelector('.ad-veil'); if (v) v.remove(); document.removeEventListener('keydown', onEsc); }
+  var opener = null;
+  function closeVeil() { var v = document.querySelector('.ad-veil'); if (v) v.remove(); document.removeEventListener('keydown', onEsc); if (opener && opener.isConnected && opener.focus) opener.focus(); opener = null; }
   function onEsc(e) { if (e.key === 'Escape') closeVeil(); }
   function veil(inner, center) {
-    closeVeil();
-    var v = h('div', { class: 'ad-veil' + (center ? ' center' : ''), onclick: function (e) { if (e.target === v) closeVeil(); } }, inner);
+    var prev = document.activeElement; closeVeil(); opener = prev;
+    var v = h('div', { class: 'ad-veil' + (center ? ' center' : ''), onclick: function (e) { if (e.target === v) closeVeil(); }, onkeydown: function (e) {
+      if (e.key !== 'Tab') return;
+      var f = [].slice.call(v.querySelectorAll('button:not([disabled]), input, select, a[href]')).filter(function (x) { return x.offsetParent !== null; });
+      if (!f.length) return;
+      var first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    } }, inner);
     document.body.appendChild(v); document.addEventListener('keydown', onEsc);
     return v;
   }
@@ -404,7 +432,7 @@
     var devices = (u.devices || []).map(function (d) {
       return h('div', { class: 'ad-device' }, [h('b', { text: d.model || 'Unknown phone' }), h('div', { class: 'ad-muted', text: 'Android ' + (d.android || '?') + ' · app ' + (d.appVersion || '?') + ' · opened ' + (d.opens || 0) + '×' }), h('div', { class: 'ad-muted ad-mono', text: 'Avoenix ID ' + d.id }), h('div', { class: 'ad-muted', text: 'First ' + date(d.firstSeen) + ' · last ' + ago(d.lastSeen) })]);
     });
-    veil(h('aside', { class: 'ad-drawer', role: 'dialog', 'aria-label': 'User details' }, [
+    var dv = veil(h('aside', { class: 'ad-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'User details' }, [
       h('div', { class: 'ad-drawer-head' }, [h('span', { class: 'ad-av', text: initial(u) }), h('div', { class: 'ad-spacer' }, [h('h2', { text: u.name || '(no name)' }), h('div', { class: 'ad-muted', text: u.email || 'no email' })]), h('button', { class: 'ad-pill', type: 'button', text: 'Close', onclick: closeVeil })]),
       h('dl', { class: 'ad-dl' }, [
         dl('Google ID', u.sub, true),
@@ -415,18 +443,19 @@
       ]),
       h('button', { class: 'ad-danger', type: 'button', text: 'Delete this user', onclick: function () { confirmDelete(u); } })
     ]));
+    var firstBtn = dv.querySelector('.ad-drawer-head button'); if (firstBtn) firstBtn.focus();
   }
   function confirmDelete(u) {
     var input = h('input', { class: 'ad-input', placeholder: 'Type DELETE', 'aria-label': 'Type DELETE to confirm', autocomplete: 'off' });
-    var go = h('button', { class: 'ad-pill', type: 'button', text: 'Delete forever', disabled: true, onclick: function () {
+    var go = h('button', { class: 'ad-pill danger', type: 'button', text: 'Delete forever', disabled: true, onclick: function () {
       go.disabled = true;
       api('/api/admin/users?sub=' + encodeURIComponent(u.sub), { method: 'DELETE' }).then(function (r) { closeVeil(); if (r.ok) { toast('User deleted'); refresh(true); } else toast('Could not delete (' + r.status + ')'); });
     } });
     input.addEventListener('input', function () { go.disabled = input.value !== 'DELETE'; });
-    veil(h('div', { class: 'ad-dialog', role: 'alertdialog', 'aria-label': 'Confirm delete' }, [
-      h('h2', { text: 'Delete ' + (u.name || u.email || 'this user') + '?' }),
-      h('p', { text: 'This removes their record and install links from the server. It cannot be undone. Nothing on their phone changes, and they appear again if they sign in again.' }),
-      input, h('div', { class: 'ad-row' }, [h('button', { class: 'ad-pill', type: 'button', text: 'Cancel', onclick: closeVeil }), go])
+    veil(h('div', { class: 'ad-dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'dlg-t', 'aria-describedby': 'dlg-d' }, [
+      h('h2', { id: 'dlg-t', text: 'Delete ' + (u.name || u.email || 'this user') + '?' }),
+      h('p', { id: 'dlg-d', text: 'This removes their record and install links from the server. It cannot be undone. Nothing on their phone changes, and they appear again if they sign in again.' }),
+      input, h('div', { class: 'ad-row' }, [h('button', { class: 'ad-pill text', type: 'button', text: 'Cancel', onclick: closeVeil }), go])
     ]), true);
     input.focus();
   }
@@ -443,11 +472,12 @@
 
   // ---------- start ----------
   function boot(note) {
+    mount(loading());
     return api('/api/admin/session').then(function (r) {
-      if (!r.ok || typeof r.json.signedIn !== 'boolean') { mount(gate([].concat(avo('The server did not answer.'), [h('h1', { text: 'Admin is offline' }), h('p', { class: 'ad-sub', text: 'The admin service did not respond. If this is a fresh deploy, wait a minute and reload.' })]))); return; }
+      if (!r.ok || typeof r.json.signedIn !== 'boolean') { mount(gate([].concat(avo('The server did not answer.'), [h('h1', { text: 'Admin is offline' }), h('p', { class: 'ad-sub', text: 'The admin service did not respond. If this is a fresh deploy, wait a minute and try again.' }), h('button', { class: 'ad-go', type: 'button', text: 'Try again', onclick: function () { boot(); } })]))); return; }
       if (r.json.signedIn) { state.username = r.json.username; return loadDash(); }
       showLogin(note);
-    }).catch(function () { mount(gate([].concat(avo('No connection.'), [h('h1', { text: 'Admin is offline' }), h('p', { class: 'ad-sub', text: 'Check your internet and reload.' })]))); });
+    }).catch(function () { mount(gate([].concat(avo('No connection.'), [h('h1', { text: 'Admin is offline' }), h('p', { class: 'ad-sub', text: 'Check your internet connection, then try again.' }), h('button', { class: 'ad-go', type: 'button', text: 'Try again', onclick: function () { boot(); } })]))); });
   }
   boot();
 })();

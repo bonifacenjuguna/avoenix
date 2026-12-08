@@ -3,6 +3,7 @@ package com.avoenix.app.backup
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import com.avoenix.app.core.toWorkflow
 
 /** The few things the engine needs from the app's storage. The Android implementation wraps SharedPreferences. */
 interface PrefsPort {
@@ -22,6 +23,16 @@ object BackupBuilder {
                 if (flowIds == null || o.optString("id") in flowIds) flows += o.toString()
             }
         }
+        var variables: String? = null
+        if (BackupCategory.VARIABLES in categories) {
+            val globals = com.avoenix.app.vars.VarStoreCodec.parse(all["variables"] as? String ?: "{}").globals
+            if (globals.isNotEmpty()) variables = com.avoenix.app.vars.VarTransfer.export(globals)
+        } else if (flowIds != null && BackupCategory.FLOWS in categories) {
+            // a single shared flow carries the definitions of the global variables it uses, so the other phone can create them
+            val all2 = com.avoenix.app.vars.VarStoreCodec.parse(all["variables"] as? String ?: "{}").globals
+            val needed = flows.mapNotNull { runCatching { JSONObject(it).toWorkflow() }.getOrNull() }.flatMap { com.avoenix.app.vars.VarTransfer.requiredBy(it, all2) }.distinctBy { it.decl.name }
+            if (needed.isNotEmpty()) variables = com.avoenix.app.vars.VarTransfer.export(needed)
+        }
         val settings = LinkedHashMap<String, Any>()
         for ((k, v) in all) {
             val c = SettingsSchema.categoryOf(k) ?: continue
@@ -29,7 +40,7 @@ object BackupBuilder {
             SettingsSchema.normalise(k, v)?.let { settings[k] = it }
         }
         val kind = if (categories == setOf(BackupCategory.FLOWS)) BackupKind.FLOWS else BackupKind.FULL
-        return BackupContent(kind, flows, settings)
+        return BackupContent(kind, flows, settings, variables)
     }
 }
 
@@ -45,21 +56,24 @@ class RestorePlan(
     val flows: List<FlowItem>,
     val changes: List<SettingChange>,
     val appsToAdd: List<String>,
-    val appsOnlyHere: List<String>
+    val appsOnlyHere: List<String>,
+    /** Global variables in the file, with what to do about each one worked out by the screen from the current ones. */
+    val variables: List<com.avoenix.app.vars.GlobalVar>? = null
 )
 
 class RestoreOptions(
     val flowActions: Map<String, FlowAction>,
     val settingCategories: Set<BackupCategory>,
     val appsMode: AppsMode,
-    val keepEnabled: Boolean
+    val keepEnabled: Boolean,
+    val varMode: com.avoenix.app.vars.VarTransfer.Mode = com.avoenix.app.vars.VarTransfer.Mode.SKIP
 )
 
 class RestoreReport(
     val success: Boolean, val message: String,
     val imported: Int = 0, val replaced: Int = 0, val copied: Int = 0, val skipped: Int = 0,
     val failed: List<String> = emptyList(), val settingsApplied: Int = 0, val appsAdded: Int = 0,
-    val recoveryPoint: String? = null, val warnings: List<String> = emptyList()
+    val recoveryPoint: String? = null, val warnings: List<String> = emptyList(), val varsApplied: Int = 0
 )
 
 /**
@@ -105,7 +119,7 @@ class RestoreEngine(
         }
         val localApps = (now["apps"] as? Collection<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
         val incomingApps = (parsed.settings["apps"] as? Set<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
-        return RestorePlan(parsed, items, changes, (incomingApps - localApps).sorted(), (localApps - incomingApps).sorted())
+        return RestorePlan(parsed, items, changes, (incomingApps - localApps).sorted(), (localApps - incomingApps).sorted(), parsed.variables)
     }
 
     /** Safe defaults: new flows import, identical ones are skipped, conflicts are skipped until the user chooses. */
@@ -119,7 +133,8 @@ class RestoreEngine(
         }.toMap()
         val cats = plan.changes.filter { it.changed }.map { it.category }.toSet()
         val hasApps = plan.parsed.settings.keys.any { SettingsSchema.categoryOf(it) == BackupCategory.APPS }
-        return RestoreOptions(actions, cats, if (hasApps && plan.appsToAdd.isNotEmpty()) AppsMode.MERGE else AppsMode.SKIP, keepEnabled = false)
+        return RestoreOptions(actions, cats, if (hasApps && plan.appsToAdd.isNotEmpty()) AppsMode.MERGE else AppsMode.SKIP, keepEnabled = false,
+            varMode = if (plan.variables.isNullOrEmpty()) com.avoenix.app.vars.VarTransfer.Mode.SKIP else com.avoenix.app.vars.VarTransfer.Mode.ADD_MISSING)
     }
 
     // ------------------------------------------------------------------ apply
@@ -171,6 +186,18 @@ class RestoreEngine(
             set["workflows"] = JSONArray(out).toString()
         } else skipped += plan.flows.size
 
+        // ---- global variables (added or replaced by name, never silently)
+        var varsApplied = 0
+        val incomingVars = plan.variables
+        if (opts.varMode != com.avoenix.app.vars.VarTransfer.Mode.SKIP && incomingVars != null) {
+            val cur = com.avoenix.app.vars.VarStoreCodec.parse(before["variables"] as? String ?: "{}")
+            val m = com.avoenix.app.vars.VarTransfer.merge(cur.globals, incomingVars, opts.varMode, System.currentTimeMillis())
+            if (m.added + m.replaced > 0) {
+                set["variables"] = com.avoenix.app.vars.VarStoreCodec.toJson(cur.copy(globals = m.globals))
+                varsApplied = m.added + m.replaced
+            }
+        }
+
         // ---- settings (replace per category)
         for (cat in opts.settingCategories) {
             if (cat == BackupCategory.FLOWS || cat == BackupCategory.APPS) continue
@@ -219,10 +246,11 @@ class RestoreEngine(
         progress(total, total, "Done")
         val parts = ArrayList<String>()
         if (imported + replaced + copied > 0) parts += "${imported + replaced + copied} flow${if (imported + replaced + copied == 1) "" else "s"}"
+        if (varsApplied > 0) parts += "$varsApplied variable${if (varsApplied == 1) "" else "s"}"
         if (settingsApplied > 0) parts += "$settingsApplied setting${if (settingsApplied == 1) "" else "s"}"
         if (appsAdded > 0) parts += "$appsAdded supported app${if (appsAdded == 1) "" else "s"}"
         val msg = (if (parts.isEmpty()) "Done." else "Restored " + parts.joinToString(", ") + ".") + if (failed.isNotEmpty()) " ${failed.size} item${if (failed.size == 1) "" else "s"} could not be imported." else ""
-        return RestoreReport(true, msg, imported, replaced, copied, skipped, failed, settingsApplied, appsAdded, recovery, plan.parsed.warnings)
+        return RestoreReport(true, msg, imported, replaced, copied, skipped, failed, settingsApplied, appsAdded, recovery, plan.parsed.warnings, varsApplied)
     }
 
     // ------------------------------------------------------------------ helpers

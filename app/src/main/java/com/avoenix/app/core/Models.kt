@@ -145,7 +145,9 @@ data class Workflow(
     /** Protected: editing it or running it by hand asks for the fingerprint or screen lock first. */
     val guarded: Boolean = false,
     /** Starred: listed first, on the home-screen widget and as an app shortcut. */
-    val favorite: Boolean = false
+    val favorite: Boolean = false,
+    /** Definitions of this flow's own (local) variables. Global variables are kept by the Variable Manager. */
+    val vars: List<VarDecl> = emptyList()
 ) {
     fun allSteps(): List<Step> = graph?.nodes?.mapNotNull { it.step } ?: (steps + branches.flatMap { it.steps })
     fun hasConditions(): Boolean = graph?.nodes?.any { it.kind == NodeKind.CONDITION } ?: branches.isNotEmpty()
@@ -161,7 +163,9 @@ data class RunRecord(
     val success: Boolean,
     val detail: String,
     val workflowId: String = "",
-    val steps: List<StepResult> = emptyList()
+    val steps: List<StepResult> = emptyList(),
+    /** True for a run made from the Flow Debugger on the real phone. Kept in the history, but not counted as the flow's own runs. */
+    val debug: Boolean = false
 )
 
 // ---------- JSON helpers ----------
@@ -192,6 +196,7 @@ fun Workflow.toJson(): JSONObject = JSONObject()
     .apply { graph?.let { put("graph", it.toJson()) } }
     .apply { if (createdAt > 0) put("created", createdAt); if (modifiedAt > 0) put("modified", modifiedAt) }
     .apply { if (guarded) put("grd", true); if (favorite) put("fav", true) }
+    .apply { if (vars.isNotEmpty()) put("vars", vars.toVarJson()) }
 
 fun JSONObject.toWorkflow(): Workflow {
     val steps = getJSONArray("steps").let { a -> (0 until a.length()).map { a.getJSONObject(it).toStep() } }
@@ -212,6 +217,7 @@ fun JSONObject.toWorkflow(): Workflow {
         optJSONObject("graph")?.let { runCatching { FlowGraph.fromJson(it) }.getOrNull() },
         optInt("schema", 1),
         optLong("created", 0L), optLong("modified", 0L),
-        optBoolean("grd", false), optBoolean("fav", false)
+        optBoolean("grd", false), optBoolean("fav", false),
+        parseVarDecls(optJSONArray("vars"))
     )
 }

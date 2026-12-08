@@ -13,13 +13,10 @@
                 android:type="linear"
                 android:startX="73.43" android:startY="126.4"
                 android:endX="214.57" android:endY="161.6">
-            <item android:offset="0.0" android:color="#FFFFD000" />
-            <item android:offset="0.16" android:color="#FFFFB000" />
-            <item android:offset="0.32" android:color="#FFFF8A00" />
-            <item android:offset="0.48" android:color="#FFFF4600" />
-            <item android:offset="0.62" android:color="#FFFF1600" />
-            <item android:offset="0.8" android:color="#FFFF0400" />
-            <item android:offset="1.0" android:color="#FFFF0000" />
+            <item android:offset="0.0" android:color="#FFF5A000" />
+            <item android:offset="0.3" android:color="#FFF57C00" />
+            <item android:offset="0.6" android:color="#FFEF4400" />
+            <item android:offset="1.0" android:color="#FFE01010" />
             </gradient>
         </aapt:attr>
     </path>

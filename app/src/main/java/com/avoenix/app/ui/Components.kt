@@ -28,8 +28,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.avoenix.app.core.Core
 import com.avoenix.app.core.Engine
 import com.avoenix.app.core.Haptic
@@ -64,8 +66,8 @@ fun themeMode(): ThemeMode = Core.theme.collectAsState().value
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     Text(
-        text.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(start = 4.dp, top = 24.dp, bottom = 8.dp)
+        text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+        modifier = modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp)
     )
 }
 
@@ -74,14 +76,14 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
 fun Group(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) { Column(content = content) }
 }
 
 @Composable
-fun RowDivider() { HorizontalDivider(color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(start = 16.dp)) }
+fun RowDivider() { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 16.dp)) }
 
 @Composable
 fun ListRow(
@@ -98,15 +100,17 @@ fun ListRow(
             leading()
             Spacer(Modifier.width(14.dp))
         } else if (icon != null) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+            Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), Alignment.Center) {
+                Icon(icon, null, tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+            }
             Spacer(Modifier.width(16.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        // No chevron: the row's ripple and its subtitle already say it opens something, as in Android's own Settings.
         if (trailing != null) { Spacer(Modifier.width(12.dp)); trailing() }
-        else if (onClick != null) Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -134,7 +138,7 @@ fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRange<Float
 @Composable
 fun StatusChip(text: String, color: Color) {
     Row(
-        Modifier.background(color.copy(alpha = 0.14f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+        Modifier.background(color.copy(alpha = 0.14f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(6.dp).background(color, CircleShape))
@@ -145,7 +149,7 @@ fun StatusChip(text: String, color: Color) {
 
 @Composable
 fun PrimaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp), shape = MaterialTheme.shapes.small) {
+    Button(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp), shape = CircleShape) {
         if (icon != null) { Icon(icon, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
         Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -154,7 +158,7 @@ fun PrimaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVector
 @Composable
 fun SecondaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit) {
     OutlinedButton(
-        onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp), shape = MaterialTheme.shapes.small,
+        onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp), shape = CircleShape,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         if (icon != null) { Icon(icon, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
@@ -165,8 +169,8 @@ fun SecondaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVect
 @Composable
 fun DangerButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, onClick: () -> Unit) {
     Button(
-        onClick = onClick, modifier = modifier.heightIn(min = 48.dp), shape = MaterialTheme.shapes.small,
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = Color.White)
+        onClick = onClick, modifier = modifier.heightIn(min = 48.dp), shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
     ) {
         if (icon != null) { Icon(icon, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
         Text(text, maxLines = 1)
@@ -175,21 +179,31 @@ fun DangerButton(text: String, modifier: Modifier = Modifier, icon: ImageVector?
 
 @Composable
 fun EmptyState(icon: ImageVector, title: String, body: String, actionLabel: String? = null, onAction: (() -> Unit)? = null, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(40.dp))
-        Spacer(Modifier.height(16.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium)
+    Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), Alignment.Center) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(32.dp))
+        }
+        Spacer(Modifier.height(20.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.height(6.dp))
         Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        if (actionLabel != null && onAction != null) { Spacer(Modifier.height(16.dp)); SecondaryButton(actionLabel, onClick = onAction) }
+        if (actionLabel != null && onAction != null) { Spacer(Modifier.height(20.dp)); FilledTonalButton(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp)) { Text(actionLabel, maxLines = 1) } }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AvTopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
+    // Top-level screens (no back arrow) get a larger title; pages you drill into keep the compact one.
+    val long = onBack != null && title.length > 22
+    // Titles use the title font (a little wider than the system font, so the sizes are a step smaller).
+    val titleStyle = when {
+        onBack == null -> MaterialTheme.typography.headlineMedium.copy(fontFamily = TitleFont, fontWeight = FontWeight.Medium, fontSize = 26.sp, lineHeight = 34.sp)
+        long -> MaterialTheme.typography.titleLarge.copy(fontFamily = TitleFont, fontWeight = FontWeight.Medium, fontSize = 17.sp, lineHeight = 22.sp)
+        else -> MaterialTheme.typography.titleLarge.copy(fontFamily = TitleFont, fontWeight = FontWeight.Medium, fontSize = 20.sp, lineHeight = 26.sp)
+    }
     TopAppBar(
-        title = { Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = { Text(title, style = titleStyle, maxLines = if (long) 2 else 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = {
             if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
         },
@@ -285,14 +299,16 @@ fun Caption(text: String, modifier: Modifier = Modifier) {
 fun EngineHint(engine: Engine, message: String, action: String = "Turn on", modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val tick = rememberTick(1500)
-    val ready = remember(tick) { Core.status(ctx, engine) == EngineStatus.ENABLED }
+    val on by Core.appOn.collectAsState()
+    val ready = remember(tick, on) { on && Core.status(ctx, engine) == EngineStatus.ENABLED }
     if (ready) return
-    Surface(modifier.fillMaxWidth().padding(top = 12.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
-        Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.width(12.dp))
-            Button(onClick = { com.avoenix.app.ui.EngineControl.ensure(ctx, engine, message) }, shape = MaterialTheme.shapes.small) { Text(action, maxLines = 1) }
+    Surface(modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+        Row(Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (on) message else "Avoenix is paused. Switch it on in the menu.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            if (on) {
+                Spacer(Modifier.width(12.dp))
+                Button(onClick = { com.avoenix.app.ui.EngineControl.ensure(ctx, engine, message) }, shape = CircleShape) { Text(action, maxLines = 1) }
+            }
         }
     }
 }
@@ -303,11 +319,11 @@ fun ActionCard(
     icon: ImageVector, title: String, body: String, buttonText: String, danger: Boolean = false, onClick: () -> Unit
 ) {
     val tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    Surface(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, if (danger) MaterialTheme.colorScheme.error.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline)) {
+    Surface(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(20.dp),
+        color = if (danger) MaterialTheme.colorScheme.error.copy(alpha = 0.10f).compositeOver(MaterialTheme.colorScheme.surfaceContainer) else MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.14f)), Alignment.Center) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)), Alignment.Center) {
                     Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
                 }
                 Spacer(Modifier.width(14.dp))
@@ -324,49 +340,48 @@ fun ActionCard(
 }
 
 // ======================================================================================================
-// Shortcut card look: soft diagonal gradient, a hairline highlight edge, a tinted icon tile, a gentle press.
+// Tappable tonal surface: a flat fill, no gradient and no outline. Feedback is the system ripple.
 // Built only from theme colours, so it follows AMOLED, Dark and Light on its own.
 // ======================================================================================================
 
 /**
- * A tappable card. [tint] (used for the red Stop recording tile) only whispers into the edge and fill, never a glow; null keeps it neutral.
- * Padding is left to the caller so the card can hold anything.
+ * A tappable tonal surface. [container] overrides the fill; [tint] (the red Stop recording tile) washes the fill with a colour.
+ * Padding is left to the caller so it can hold anything.
  */
 @Composable
 fun Modifier.avCardButton(
-    shape: Shape = RoundedCornerShape(18.dp),
+    shape: Shape = RoundedCornerShape(20.dp),
     tint: Color? = null,
     enabled: Boolean = true,
     role: Role = Role.Button,
+    container: Color? = null,
     onClick: () -> Unit
 ): Modifier {
     val cs = MaterialTheme.colorScheme
-    val dark = Tokens.of(themeMode()).dark
-    // Dark themes light the card from the top-left; Light fades from white into a faint grey.
-    val a = if (dark) cs.surfaceContainerHigh else cs.surfaceContainerLow
-    val b = if (dark) cs.surfaceContainerLow else cs.surfaceContainerHigh
-    val fillA = if (tint == null) a else tint.copy(alpha = if (dark) 0.07f else 0.05f).compositeOver(a)
-    val fillB = if (tint == null) b else tint.copy(alpha = 0.02f).compositeOver(b)
-    val edgeHi = tint?.copy(alpha = 0.50f) ?: if (dark) cs.onSurface.copy(alpha = 0.18f) else cs.outline
-    val edgeLo = tint?.copy(alpha = 0.16f) ?: if (dark) cs.onSurface.copy(alpha = 0.06f) else cs.outline.copy(alpha = 0.55f)
-
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed && enabled) 0.97f else 1f, tween(120), label = "cardPress")
+    val base = container ?: cs.surfaceContainer
+    val fill = if (tint == null) base else tint.copy(alpha = 0.14f).compositeOver(base)
     return this
-        .graphicsLayer { scaleX = scale; scaleY = scale }
         .clip(shape)
-        .background(Brush.linearGradient(listOf(fillA, fillB)))
-        .border(1.dp, Brush.linearGradient(listOf(edgeHi, edgeLo)), shape)
-        .clickable(interactionSource = source, indication = LocalIndication.current, enabled = enabled, role = role, onClick = onClick)
+        .background(fill)
+        .clickable(enabled = enabled, role = role, onClick = onClick)
 }
 
-/** A rounded-square icon tile: the icon keeps its colour, the tile is only a faint wash of it with a hairline edge. */
+/** A round icon badge: the icon keeps its colour and the badge is a faint wash of it. */
 @Composable
 fun IconTile(icon: ImageVector, tint: Color, enabled: Boolean = true, size: Dp = 44.dp) {
     val c = if (enabled) tint else MaterialTheme.colorScheme.onSurfaceVariant
-    val shape = RoundedCornerShape(14.dp)
-    Box(Modifier.size(size).clip(shape).background(c.copy(alpha = 0.12f)).border(1.dp, c.copy(alpha = 0.24f), shape), Alignment.Center) {
-        Icon(icon, null, tint = c, modifier = Modifier.size(22.dp))
+    Box(Modifier.size(size).clip(CircleShape).background(c.copy(alpha = 0.14f)), Alignment.Center) {
+        Icon(icon, null, tint = c, modifier = Modifier.size(size * 0.5f))
     }
+}
+
+
+/** Tab with a clear selected state: accent when selected, muted when not. Material's default paints every tab in the accent. */
+@Composable
+fun AvTab(selected: Boolean, onClick: () -> Unit, text: @Composable () -> Unit) {
+    Tab(
+        selected = selected, onClick = onClick, text = text,
+        selectedContentColor = MaterialTheme.colorScheme.primary,
+        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }

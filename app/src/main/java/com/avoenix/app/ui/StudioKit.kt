@@ -78,7 +78,7 @@ fun PillTabs(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modi
     ) {
         val cell = maxWidth / options.size
         val x by animateDpAsState(cell * selected, tween(240), label = "pillX")
-        Box(Modifier.offset(x = x).width(cell).fillMaxHeight().clip(RoundedCornerShape(19.dp)).background(cs.primary))
+        Box(Modifier.offset(x = x).width(cell).fillMaxHeight().clip(RoundedCornerShape(19.dp)).background(cs.primaryContainer))
         Row(Modifier.fillMaxSize()) {
             options.forEachIndexed { i, label ->
                 Box(
@@ -88,7 +88,7 @@ fun PillTabs(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modi
                     Text(
                         label, maxLines = 1, style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (i == selected) cs.onPrimary else cs.onSurfaceVariant
+                        color = if (i == selected) cs.onPrimaryContainer else cs.onSurfaceVariant
                     )
                 }
             }

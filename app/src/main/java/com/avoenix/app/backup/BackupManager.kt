@@ -54,7 +54,7 @@ object BackupManager {
      */
     fun create(ctx: Context, categories: Set<BackupCategory>, flowIds: Set<String>?, password: CharArray?, now: Long = System.currentTimeMillis(), signer: AvxCodec.Signer? = null): CreatedBackup {
         val content = BackupBuilder.fromPrefs(Core.store.rawValues(), categories, flowIds)
-        if (content.flows.isEmpty() && content.settings.isEmpty()) throw BackupException(BackupException.Code.INVALID, "There is nothing to back up in the selected categories.")
+        if (content.flows.isEmpty() && content.settings.isEmpty() && content.variables == null) throw BackupException(BackupException.Code.INVALID, "There is nothing to back up in the selected categories.")
         val plain = AvxCodec.build(content, appVersionName(ctx), now, signer)
         val protectedFile = password != null && password.isNotEmpty()
         val bytes = if (protectedFile) AvxCrypto.encrypt(plain, password!!) else plain

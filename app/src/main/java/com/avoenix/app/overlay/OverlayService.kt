@@ -47,6 +47,7 @@ class OverlayService : Service(), OverlayHost {
             Core.store.setEngineEnabled(Engine.OVERLAY, false)
             shutdown(park = false); return START_NOT_STICKY
         }
+        if (action == ACTION_PAUSE) { shutdown(park = false); return START_NOT_STICKY }   // master switch off: the overlay choice is kept
         startFg()                                // must happen right away after startForegroundService
         when (action) {
             ACTION_STOP -> { Core.store.setEngineEnabled(Engine.OVERLAY, false); shutdown(park = true); return START_NOT_STICKY }
@@ -93,6 +94,7 @@ class OverlayService : Service(), OverlayHost {
 
     override fun onTool(tool: String) {
         when (tool) {
+            "theme" -> manager?.onOverlayThemeChanged()
             "lock" -> {
                 Core.setOverlayLocked(true)
                 startFg()
@@ -181,46 +183,55 @@ class OverlayService : Service(), OverlayHost {
     }
 
     /**
-     * The card while the overlay is on. No sentence of status text: three tiles whose icon, tint and caption are the
+     * The card while the overlay is on. No sentence of status text: tiles whose icon, tint and caption are the
      * status, so it can never say something stale. Tapping a tile flips that state and the card redraws.
+     *
+     * Slim (default): one 64dp row of three large tiles. It has no expanded layout, so Android draws no arrow on it
+     * (from Android 12; earlier versions need the decorated style and draw the arrow).
+     * Large (Overlay Studio, "Large notification card"): the same row when collapsed, and a bigger card with
+     * Visible, Lock, Overlay Studio, Flows and Turn off when pulled down. Opening a screen goes through an activity
+     * PendingIntent, so the shade closes by itself.
      */
     private fun liveNotification(): Notification {
         ensureChannel(this)
         val hidden = manager?.userHidden == true
         val locked = Core.overlayLocked.value
+        val large = Core.store.overlayCardLarge
         val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val rest = if (night) 0xFFFFFFFF.toInt() else 0xFF14141A.toInt()      // icon and caption of a resting tile: full contrast
         val accent = 0xFFFFFFFF.toInt()                                       // a tile in a non-default state is solid blue with white
         val danger = if (night) 0xFFFF9A9E.toInt() else 0xFFC4161C.toInt()
 
-        val rv = RemoteViews(packageName, R.layout.notif_overlay)
-        fun tile(btn: Int, ic: Int, lb: Int, icon: Int, label: String, desc: String, active: Boolean, bg: Int, tint: Int, action: String) {
+        fun tile(rv: RemoteViews, btn: Int, ic: Int, lb: Int, icon: Int, label: String, desc: String, bg: Int, tint: Int, pi: PendingIntent) {
             rv.setImageViewResource(ic, icon)
             rv.setInt(ic, "setColorFilter", tint)
             rv.setTextViewText(lb, label)
             rv.setTextColor(lb, tint)
             rv.setInt(btn, "setBackgroundResource", bg)
             rv.setContentDescription(btn, desc)
-            rv.setOnClickPendingIntent(btn, servicePi(this, action))
+            rv.setOnClickPendingIntent(btn, pi)
         }
-        tile(R.id.notif_btn_visibility, R.id.notif_ic_visibility, R.id.notif_lb_visibility,
-            if (hidden) R.drawable.ic_eye_off else R.drawable.ic_eye,
-            if (hidden) "Hidden" else "Visible", if (hidden) "Overlay hidden. Tap to show" else "Overlay visible. Tap to hide",
-            hidden, if (hidden) R.drawable.bg_notif_chip_on else R.drawable.bg_notif_chip, if (hidden) accent else rest,
-            if (hidden) ACTION_SHOW else ACTION_HIDE)
-        tile(R.id.notif_btn_lock, R.id.notif_ic_lock, R.id.notif_lb_lock,
-            if (locked) R.drawable.ic_lock else R.drawable.ic_unlock,
-            if (locked) "Locked" else "Unlocked", if (locked) "Overlay locked. Tap to unlock" else "Overlay unlocked. Tap to lock",
-            locked, if (locked) R.drawable.bg_notif_chip_on else R.drawable.bg_notif_chip, if (locked) accent else rest,
-            if (locked) ACTION_UNLOCK else ACTION_LOCK)
-        tile(R.id.notif_btn_off, R.id.notif_ic_off, R.id.notif_lb_off,
-            R.drawable.ic_power, "Turn off", "Turn off overlay", false, R.drawable.bg_notif_chip_danger, danger, ACTION_STOP)
+        /** The tiles both layouts share. [offLabel] is the caption of the red one: short on the slim card, a full phrase on the large. */
+        fun common(rv: RemoteViews, offLabel: String) {
+            tile(rv, R.id.notif_btn_visibility, R.id.notif_ic_visibility, R.id.notif_lb_visibility,
+                if (hidden) R.drawable.ic_eye_off else R.drawable.ic_eye,
+                if (hidden) "Hidden" else "Visible", if (hidden) "Overlay hidden. Tap to show" else "Overlay visible. Tap to hide",
+                if (hidden) R.drawable.bg_notif_chip_on else R.drawable.bg_notif_chip, if (hidden) accent else rest,
+                servicePi(this, if (hidden) ACTION_SHOW else ACTION_HIDE))
+            tile(rv, R.id.notif_btn_lock, R.id.notif_ic_lock, R.id.notif_lb_lock,
+                if (locked) R.drawable.ic_lock else R.drawable.ic_unlock,
+                if (locked) "Locked" else "Unlocked", if (locked) "Overlay locked. Tap to unlock" else "Overlay unlocked. Tap to lock",
+                if (locked) R.drawable.bg_notif_chip_on else R.drawable.bg_notif_chip, if (locked) accent else rest,
+                servicePi(this, if (locked) ACTION_UNLOCK else ACTION_LOCK))
+            tile(rv, R.id.notif_btn_off, R.id.notif_ic_off, R.id.notif_lb_off,
+                R.drawable.ic_power, offLabel, "Turn off overlay", R.drawable.bg_notif_chip_danger, danger, servicePi(this, ACTION_STOP))
+        }
 
-        return NotificationCompat.Builder(this, CHANNEL)
+        val slim = RemoteViews(packageName, R.layout.notif_overlay_compact).also { common(it, "Turn off") }   // collapsed: 48dp, nothing clipped
+        val b = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_logo)
             .setContentTitle("Avoenix overlay")
-            .setStyle(NotificationCompat.DecoratedCustomViewStyle())   // keeps the system header (icon, name, time, chevron)
-            .setCustomContentView(rv)
+            .setCustomContentView(slim)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -228,7 +239,21 @@ class OverlayService : Service(), OverlayHost {
             // Android 12+ holds a foreground-service notification back for about 10 seconds unless told otherwise.
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
-            .build()
+        if (large) {
+            val big = RemoteViews(packageName, R.layout.notif_overlay_large).also { common(it, "Turn off overlay") }
+            tile(big, R.id.notif_btn_studio, R.id.notif_ic_studio, R.id.notif_lb_studio, R.drawable.ic_float, "Studio", "Open Overlay Studio",
+                R.drawable.bg_notif_chip, rest, screenPi(this, "OVERLAY"))
+            tile(big, R.id.notif_btn_flows, R.id.notif_ic_flows, R.id.notif_lb_flows, R.drawable.ic_flow, "Flows", "Open Automation Studio",
+                R.drawable.bg_notif_chip, rest, screenPi(this, "AUTOMATION"))
+            b.setStyle(NotificationCompat.DecoratedCustomViewStyle()).setCustomBigContentView(big)
+        } else {
+            // Some systems (ColorOS and others) open the top notification expanded. With no expanded layout they fall back to a
+            // plain title-only card, so the tiles only showed once another notification pushed this one down. Give the expanded
+            // state the same tiles.
+            val bigSlim = RemoteViews(packageName, R.layout.notif_overlay).also { common(it, "Turn off") }
+            b.setStyle(NotificationCompat.DecoratedCustomViewStyle()).setCustomBigContentView(bigSlim)
+        }
+        return b.build()
     }
 
     companion object {
@@ -240,6 +265,7 @@ class OverlayService : Service(), OverlayHost {
         const val ACTION_UNLOCK = "avoenix.overlay.UNLOCK"
         const val ACTION_MOVE_START = "avoenix.overlay.MOVE_START"
         const val ACTION_ON = "avoenix.overlay.ON"          // from the "off" card: switch the overlay back on
+        const val ACTION_PAUSE = "avoenix.overlay.PAUSE"    // master switch off: stop, but keep the saved choice
         const val ACTION_REMOVE = "avoenix.overlay.REMOVE"  // switched off inside Avoenix: take the card away too
         private const val CHANNEL = "avoenix_overlay"
         private const val NOTIF_ID = 4201
@@ -249,6 +275,12 @@ class OverlayService : Service(), OverlayHost {
                 NotificationChannel(CHANNEL, ctx.getString(R.string.notif_channel_overlay), NotificationManager.IMPORTANCE_LOW))
         }
 
+        /** Opens Avoenix on [screen] (a Dest name). An activity PendingIntent, so Android closes the shade and allows the launch. */
+        private fun screenPi(ctx: Context, screen: String): PendingIntent =
+            PendingIntent.getActivity(ctx, ("screen:" + screen).hashCode(),
+                Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("screen", screen),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
         private fun servicePi(ctx: Context, a: String): PendingIntent {
             val i = Intent(ctx, OverlayService::class.java).setAction(a)
             val f = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -257,22 +289,28 @@ class OverlayService : Service(), OverlayHost {
             else PendingIntent.getService(ctx, a.hashCode(), i, f)
         }
 
-        /** The card left in the shade while the overlay is off: one button, nothing else. */
+        /**
+         * The card left in the shade while the overlay is off: one full-width button with "Turn on overlay" inside it, and no
+         * title or sentence around it. Tapping it (or the card) turns the overlay back on.
+         * The same button is used collapsed and expanded, because some phones (ColorOS) fall back to a plain title-only card when
+         * a custom card has no expanded layout. The title is still set as that fallback and for accessibility.
+         */
         private fun parkedNotification(ctx: Context): Notification {
             ensureChannel(ctx)
-            val rv = RemoteViews(ctx.packageName, R.layout.notif_overlay_off)
-            rv.setOnClickPendingIntent(R.id.notif_btn_on, servicePi(ctx, ACTION_ON))
-            rv.setContentDescription(R.id.notif_btn_on, "Turn on overlay")
+            val on = servicePi(ctx, ACTION_ON)
+            fun view(layout: Int) = RemoteViews(ctx.packageName, layout).also { it.setOnClickPendingIntent(R.id.notif_btn_on, on) }
             return NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_logo)
-                .setContentTitle("Avoenix overlay is off")
+                .setContentTitle("Turn on overlay")                 // fallback only: the custom button replaces it
                 .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-                .setCustomContentView(rv)
+                .setCustomContentView(view(R.layout.notif_overlay_off_compact))
+                .setCustomBigContentView(view(R.layout.notif_overlay_off))
+                .setContentIntent(on)
+                .setAutoCancel(true)
                 .setOngoing(false)                      // it is only a shortcut, so the person may swipe it away
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
-                .setContentIntent(PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
                 .build()
         }
 
@@ -280,6 +318,11 @@ class OverlayService : Service(), OverlayHost {
         /** Switched off from inside Avoenix: stops the overlay and removes the card (the "off" card too). */
         fun stop(context: Context) {
             if (Core.overlayRunning.value) context.startService(Intent(context, OverlayService::class.java).setAction(ACTION_REMOVE))
+            else (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIF_ID)
+        }
+        /** Master switch off: the overlay and its card go away, and the saved on/off choice stays as it was. */
+        fun pause(context: Context) {
+            if (Core.overlayRunning.value) context.startService(Intent(context, OverlayService::class.java).setAction(ACTION_PAUSE))
             else (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIF_ID)
         }
         /** Same as the notification's Turn off: the overlay goes away and the one-button "off" card stays. */

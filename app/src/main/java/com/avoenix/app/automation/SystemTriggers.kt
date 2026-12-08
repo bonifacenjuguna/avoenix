@@ -120,6 +120,9 @@ object SystemTriggers {
         }.onFailure { Core.log(Engine.AUTOMATION, "Could not listen for the phone's location", Severity.WARNING) }
     }
 
+    /** Master switch changed: start or stop listening for the phone's location to match. */
+    fun refresh() { if (started) runCatching { syncLocation(Core.workflows.value) } }
+
     private fun stopLocation() {
         val l = locationListener ?: return
         locationListener = null

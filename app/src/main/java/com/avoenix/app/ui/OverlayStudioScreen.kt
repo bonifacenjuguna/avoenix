@@ -53,7 +53,10 @@ private val toolInfo = mapOf(
     "flows" to Pair("Flows", R.drawable.ic_flow),
     "app" to Pair("Open Avoenix", R.drawable.ic_app),
     "close" to Pair("Turn off overlay", R.drawable.ic_power),
-    "lock" to Pair("Lock overlay", R.drawable.ic_lock)
+    "lock" to Pair("Lock overlay", R.drawable.ic_lock),
+    "theme" to Pair("Switch theme (sun)", R.drawable.ic_sun),
+    "stopflow" to Pair("Stop running flow", R.drawable.ic_stop),
+    "snap" to Pair("Toggle edge snap", R.drawable.ic_dock)
 )
 
 private fun previewCaption(kind: Int) = when (kind) {
@@ -86,6 +89,7 @@ fun OverlayStudioScreen() {
     var tools by remember { mutableStateOf(s.overlayTools) }
     var orbStart by remember { mutableStateOf(s.orbStart) }
     var alwaysHere by remember { mutableStateOf(s.orbAlwaysStartHere) }
+    var largeCard by remember { mutableStateOf(s.overlayCardLarge) }
     var fanSpeed by remember { mutableStateOf(s.fanSpeed) }
     var autoClose by remember { mutableIntStateOf(s.fanAutoCloseSec) }
     var recShow by remember { mutableStateOf(s.overlayWhileRecording) }
@@ -165,6 +169,9 @@ fun OverlayStudioScreen() {
                 RowDivider()
                 SwitchRow("Always start here", if (alwaysHere) "Back at ${orbStart.label.lowercase()} each time the overlay starts" else "Otherwise it starts where you left it",
                     alwaysHere) { alwaysHere = it; s.orbAlwaysStartHere = it }
+                RowDivider()
+                SwitchRow("Large notification card", if (largeCard) "Pull the notification down for a bigger card with shortcuts to Overlay Studio and Flows" else "A slim card with no arrow, always showing Visible, Lock and Turn off",
+                    largeCard) { largeCard = it; s.overlayCardLarge = it; OverlayService.refresh(ctx) }
                 RowDivider()
                 Box(Modifier.padding(16.dp)) {
                     DropdownField("Quick actions speed", FanSpeed.entries, fanSpeed, { it.label }) {
@@ -322,7 +329,7 @@ private fun ToolsEditor(tools: List<String>, onChange: (List<String>) -> Unit) {
         }
         if (hidden.isNotEmpty()) {
             HorizontalDivider(color = cs.outline)
-            Text("HIDDEN", Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+            Text("Hidden", Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             hidden.forEach { id ->
                 val info = toolInfo.getValue(id)
                 Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -465,7 +472,11 @@ private fun OverlayPreview(kind: Int, t: Tokens.Set, radius: Int, icon: Int, han
                         Box(
                             Modifier.align(Alignment.CenterEnd).size(handle.dp).alpha(opacity).shadow(8.dp, shape).background(surface, shape).border(1.dp, stroke, shape),
                             contentAlignment = Alignment.Center
-                        ) { Icon(painterResource(R.drawable.ic_logo), null, tint = text, modifier = Modifier.size(icon.dp)) }
+                        ) {
+                            // the same rule as the real orb: full colour on Light, white on Dark and AMOLED Black
+                            if (!t.dark) androidx.compose.foundation.Image(painterResource(R.drawable.ic_logo_color_light), null, Modifier.size(icon.dp))
+                            else Icon(painterResource(R.drawable.ic_logo), null, tint = Color.White, modifier = Modifier.size(icon.dp))
+                        }
                     }
                     1 -> BoxWithConstraints(Modifier.fillMaxSize()) {
                         val w = maxWidth.value.toInt(); val h = maxHeight.value.toInt()

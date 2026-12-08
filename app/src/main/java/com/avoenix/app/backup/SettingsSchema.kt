@@ -50,6 +50,7 @@ object SettingsSchema {
         SettingSpec("ov_tools2", SType.STRING, O, "Quick actions"),
         SettingSpec("ov_status", SType.BOOL, O, "Status pill"),
         SettingSpec("ov_status_a", SType.FLOAT, O, "Status pill opacity", 0.2, 1.0),
+        SettingSpec("ov_card_large", SType.BOOL, O, "Large notification card"),
 
         SettingSpec("rec_audio", SType.BOOL, C, "Record microphone"),
         SettingSpec("rec_fps", SType.INT, C, "Frame rate", 5.0, 120.0),

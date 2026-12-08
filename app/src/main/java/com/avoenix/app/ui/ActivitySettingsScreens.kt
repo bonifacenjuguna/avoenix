@@ -58,7 +58,7 @@ fun ActivityScreen(vm: LibraryViewModel, onBack: () -> Unit, openItem: (MediaIte
             }) { Text("Clear") }
         }
         ScrollableTabRow(selectedTabIndex = tab, containerColor = Color.Transparent, edgePadding = 8.dp) {
-            tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
+            tabs.forEachIndexed { i, t -> AvTab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
             when (tab) {

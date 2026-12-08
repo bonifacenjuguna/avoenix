@@ -3,12 +3,22 @@ title: Legal changelog
 summary: Every change to Avoenix's terms and policies, newest first.
 group: Support
 order: 4
-version: 1.4
-updated: 2026-12-05
+version: 1.5
+updated: 2026-12-07
 ---
 # Legal changelog
 
 Each entry says what changed and when. Minor wording fixes are not listed.
+
+## 2026-12-07, saved variables (version 1.5)
+
+**Variables can now outlast a run. Nothing new is sent to us.** Until now a flow's variables existed only in memory while it ran. The new Variable Manager lets you keep them on the phone.
+
+- **New:** global variables (shared by every flow) and local variables (owned by one flow). Their names, types, rules and current values are kept in private storage, encrypted with the same Keystore key as your flows, until you delete them. Each keeps a short trail of its last 8 changes; for a variable you mark hidden the old and new values are not kept.
+- **Text read from the screen is not saved by accident.** A variable that is kept after a run refuses text read from the screen, and anything built from it, unless you switch on *Can hold text read from the screen* for that variable. Such a variable is always hidden, and never put in a backup or an export.
+- **Backups and sharing:** backups can include your global variables. Hidden values and screen text are left out. A single shared flow carries the definitions, never the values, of the global variables it uses.
+- **The debugger** works on a copy of your saved variables unless you choose, on the phone, to change the real ones.
+- Updated documents: Data Avoenix handles, Backup and restore data.
 
 ## 2026-12-05, lock, encryption, update check and new triggers (version 1.4)
 

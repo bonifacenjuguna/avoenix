@@ -13,7 +13,7 @@ object RunLog {
     private const val MAX_STEPS = 60
 
     fun toJson(runs: List<RunRecord>): String = JSONArray(runs.take(KEEP).map { r ->
-        JSONObject().put("t", r.time).put("n", r.workflowName).put("ok", r.success).put("d", r.detail).put("id", r.workflowId)
+        JSONObject().put("t", r.time).put("n", r.workflowName).put("ok", r.success).put("d", r.detail).put("id", r.workflowId).apply { if (r.debug) put("dbg", true) }
             .put("s", JSONArray(r.steps.take(MAX_STEPS).map { JSONObject().put("l", it.label).put("r", it.result).put("m", it.ms) }))
     }).toString()
 
@@ -26,7 +26,8 @@ object RunLog {
                 o.optLong("t"), o.optString("n"), o.optBoolean("ok"), o.optString("d"), o.optString("id"),
                 if (s == null) emptyList() else (0 until s.length()).mapNotNull { j ->
                     s.optJSONObject(j)?.let { StepResult(it.optString("l"), it.optInt("r"), it.optLong("m")) }
-                }
+                },
+                o.optBoolean("dbg", false)
             )
         }
     }.getOrDefault(emptyList())

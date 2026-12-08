@@ -41,9 +41,9 @@ fun NotificationsScreen(requestPerm: (Array<String>, (Boolean) -> Unit) -> Unit,
     Column(Modifier.fillMaxSize()) {
         AvTopBar("Notifications", onBack)
         TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
-            Tab(tab == 0, { tab = 0 }, text = { Text("Overview") })
-            Tab(tab == 1, { tab = 1 }, text = { Text("Rules") })
-            Tab(tab == 2, { tab = 2 }, text = { Text("History") })
+            AvTab(tab == 0, { tab = 0 }, text = { Text("Overview") })
+            AvTab(tab == 1, { tab = 1 }, text = { Text("Rules") })
+            AvTab(tab == 2, { tab = 2 }, text = { Text("History") })
         }
         when (tab) {
             0 -> NotificationsOverview(requestPerm, openRules = { tab = 1 }, openHistory = { tab = 2 })
@@ -179,7 +179,7 @@ fun DeveloperScreen(onBack: () -> Unit) {
             }
 
             Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("LIVE EVENT LOG", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                Text("Live event log", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).padding(start = 16.dp))
                 TextButton(onClick = { Core.clearActivity() }) { Text("Clear") }
             }
             Group {
@@ -211,7 +211,7 @@ private val helpTopics = listOf(
             "Flows can be built any time. To run them, the Automation Engine must be on."),
     HelpTopic("overlay", Icons.Outlined.Layers, "Overlay",
         "Tap the orb to open quick actions. The actions fan out on the side with room, so they never run off the screen.\n\n" +
-            "Press and hold the orb, or drag the window header, to move it. The window turns into an orb while you carry it. Bring it to an edge and the window comes back; drop it in open space and it returns there. Flick it and it settles on the nearest edge. Drag a corner of the window, or pinch with two fingers, to resize it.\n\n" +
+            "Press and hold the orb, or drag the window header, to move it. An open window keeps its shape while you move it: hold it (or drag the header) and it lifts slightly, then stays where you drop it. To make it an orb, tap the minimise button; the orb then moves and settles on an edge. The sun in the quick actions switches the orb between Light, Dark and AMOLED Black. Drag a corner of the window, or pinch with two fingers, to resize it.\n\n" +
             "Settings in Overlay Studio:\n" +
             "• Snap to screen edge: the orb settles on the nearest edge (top, bottom or side) and goes flat against it.\n" +
             "• Lock orb to a side: the orb stays on its edge and slides only up and down. The open window follows it.\n" +
@@ -248,11 +248,23 @@ private val helpTopics = listOf(
             "Automatic triggers run only while the chosen app is in front, and steps act on that app. A flow needs a trigger, so it cannot be deleted; change its type instead. Flows made before the visual builder are converted to nodes and keep running as before until you save.\n\n" +
             "Switch to Canvas for the same flow as a map: drag cards, pull from a dot to link them, pinch to zoom. Both views edit the same flow.\n\n" +
             "Tap the name at the top of the editor to rename the flow. If you leave it empty, it is saved as Flow 1, Flow 2 and so on. In the flow list, the three-dot menu has Info, which shows when the flow was created, last changed and last run."),
+    HelpTopic("debug", Icons.Outlined.BugReport, "Debugging a flow",
+        "Open a flow and tap Debug. Pick Simulation (a pretend screen, nothing touches the phone), Observe (real screen, nothing tapped) or On device (runs for real, one step at a time). The flow starts stopped before the first step.\n\n" +
+            "Tap the dot on a step to add a breakpoint. At a stop, Continue runs on, Step runs one step, Skip step passes it, and Go Yes or Go No tries the other branch. Pause stops before the next step. The same buttons are on the status pill, so you can use them while another app is in front.\n\n" +
+            "Variables shows what each one holds, whether it is global, local or temporary, and where it came from; text read from the screen stays hidden until you tap the eye. A temporary variable can be saved as a global from there. Watch follows expressions like n > 3. Trace is the timeline, and Failure explains why a step failed and offers fixes.\n\n" +
+            "Replay forces the answers of a past run in the pretend screen. Explore all paths lists every route and warns about steps that never run or a timeout that is too short. On the phone, risky taps stop first, a Protected flow asks for your fingerprint, and a session left alone ends itself."),
+    HelpTopic("variables", VariablesIcon, "Variables",
+        "Variables in the menu (also a button on the Automate tab) is where flows keep values. A global variable is shared by every flow and keeps its value between runs. A local variable belongs to one flow, is saved with it, and can either keep its value or start fresh every run. Make one with the + button, or from a flow's settings under Variables.\\n\\n" +
+            "Each variable has a type: Text, Number, Yes / No, Date or Time. A value that does not fit is refused and the step fails with the reason, so a counter can never turn into words. A number can have a lowest and highest value. Read-only makes a variable a constant that flows can read but only you can change.\\n\\n" +
+            "Hide the value to show it as dots, ask before showing it and keep it out of backups. Text read from the screen is not saved by accident: a variable that is kept refuses it unless you turn on Can hold text read from the screen for that one, and then it is always hidden.\\n\\n" +
+            "A flow looks a name up in its own local variables first, then in the globals. Setting a name that is a saved variable changes that variable; any other name is temporary and gone when the run ends. In a step, tap a variable name to pick from the list. Renaming a global offers to update every flow that uses it.\\n\\n" +
+            "The Live tab shows a running flow's variables as they change and what changed recently. Check finds mistakes before they cost a run: a name read but never set, a value that will be refused, a read-only variable that a flow changes, screen text going into a variable that cannot keep it. Debugging works on a copy of your variables unless you choose to change the real ones on the phone.\\n\\n" +
+            "Good to know: renaming a local variable starts it again from its starting value, because its saved value belongs to the old name (renaming a global keeps its value). Saving a temporary variable as a global from the debugger applies from the next run, not the one you are debugging. Smart Analysis does not look at variables yet; the Check tab here does."),
     HelpTopic("triggers", Icons.Outlined.Bolt, "Triggers, variables and shortcuts",
         "Besides a button, an app opening or text on screen, a flow can start when the charger is connected or disconnected, Wi-Fi connects or disconnects, a Bluetooth device connects or disconnects, or you arrive at or leave a place. Avoenix only learns that it connected or disconnected: no network or device names. " +
             "A place trigger needs location permission (set \"Allow all the time\" for it to work in the background), compares your position on the phone and never stores or sends it.\n\n" +
             "Variables let a flow count and decide. Set variable stores a value (name=value; use {other} for another variable and {n}+1 to count). Read an element's text copies text from the screen into a variable, and Read the words on screen does the same with text recognition (Android 11 or newer, only in your Supported Apps). " +
-            "Then use If with Variable equals, contains, is greater than or is less than. {time}, {date} and {app} are always available. Variables exist only while the flow runs.\n\n" +
+            "Then use If with Variable equals, contains, is greater than or is less than. {time}, {date}, {app}, {flow} and {weekday} are always available. A variable you make up inside a step is temporary and gone when the run ends; to keep one, see Variables.\n\n" +
             "Star a flow to list it first, show it on the Avoenix flows widget (up to three) and in the Avoenix icon's long-press menu (up to four). The flow menu also has Version history (the last ten versions, restorable), Protect with fingerprint or lock, and Share…, which makes a signed file with that flow only.\n\n" +
             "Stop a running flow with Emergency stop, by shaking the phone firmly, or by pressing both volume keys. Each can be switched off in Settings, Security and lock."),
     HelpTopic("lock", Icons.Outlined.Lock, "Lock, protection and backups",
@@ -276,7 +288,7 @@ private val helpTopics = listOf(
             "• Structure: timeouts shorter than the flow needs, screenshots right after opening an app, steps with no app open, flows that keep failing in your history.\n" +
             "• Dependencies: a map of what starts what, missing flows or apps, engines that are off, and what would stop working if a flow were removed.\n\n" +
             "Each finding says how sure AAI is. Certain means it is provable from your settings. Likely and Possible mean it depends on timing or on what is on screen, so treat them as a prompt to look, not as a fault. Seen in history means it already happened.\n\n" +
-            "Ignore hides a finding you have looked at; Show ignored brings it back. When you switch a flow on, Avoenix checks it first and tells you about serious problems, and you can still turn it on anyway. Copy report puts a plain-text report on the clipboard."),
+            "Ignore hides a finding you have looked at; Show ignored brings it back. When you switch a flow on, Avoenix checks it first and tells you about serious problems, and you can still turn it on anyway. Copy report puts a plain-text report on the clipboard. It does not check variables yet; use Check on the Variables page for that."),
     HelpTopic("notifrules", Icons.Outlined.Rule, "Notification rules",
         "A rule watches notifications from apps you approve and runs a flow when one matches words you choose, in its title or text. You build rules in the Rules tab of Notifications in the menu.\n\n" +
             "First turn on the Notification Engine in the Permission Centre and grant Notification access in Android settings. Then approve the apps you want, and write a rule. Apps you do not approve are never read. " +
@@ -292,7 +304,7 @@ private val helpTopics = listOf(
             "• Notification rules: only when a rule stops itself because it looks like a loop. Never the text of any notification.\n\n" +
             "Avoenix never sends promotions or anything to other devices. Notifications only mirror what is running on this phone."),
     HelpTopic("backup", Icons.Outlined.SettingsBackupRestore, "Backup and restore",
-        "Backup & Restore in the menu saves your flows, overlay, supported apps and settings to a .avx file. You choose where it goes: a folder, a cloud drive app, or the share sheet. Nothing is uploaded by Avoenix, and it works with no network at all.\n\n" +
+        "Backup & Restore in the menu saves your flows, global variables, overlay, supported apps and settings to a .avx file. You choose where it goes: a folder, a cloud drive app, or the share sheet. Nothing is uploaded by Avoenix, and it works with no network at all.\n\n" +
             "Add a password and the file is encrypted. Avoenix cannot recover a forgotten password.\n\n" +
             "When you restore, you first see exactly what is in the file and what would change. Nothing is overwritten unless you choose Replace, and a recovery point of your current data is saved first; if anything fails, it is all put back. " +
             "Add missing keeps everything you have and only adds. Replace makes the list match the backup exactly. Imported flows arrive switched off unless you change that.\n\n" +
@@ -420,9 +432,9 @@ fun AboutScreen(onBack: () -> Unit) {
 
             SectionHeader("App info")
             Group {
-                ListRow("Avoenix", "Android Interaction and Control Platform")
+                ListRow("Avoenix", "Android Interaction and Control Platform", Icons.Outlined.Android)
                 RowDivider()
-                ListRow("Device", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                ListRow("Device", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})", Icons.Outlined.PhoneAndroid)
                 RowDivider()
                 ListRow("App info", "Permissions and storage in Android settings", Icons.Outlined.Info, onClick = { Permissions.appDetails(ctx) })
             }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,9 +16,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -27,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import com.avoenix.app.automation.AutomationEngine
 import com.avoenix.app.automation.SystemTriggers
 import com.avoenix.app.core.*
+import com.avoenix.app.vars.VarRepo
+import com.avoenix.app.vars.VarUsage
 import java.util.UUID
 
 // =====================================================================================================
@@ -53,7 +60,12 @@ internal class FlowHost(
     val onAdd: (parent: String?, port: Int) -> Unit,
     val onAttachLoose: (String) -> Unit,
     /** Opens the Supported Apps list on top of the editor and reports the app that was added. */
-    val addApp: (onAdded: (String) -> Unit) -> Unit
+    val addApp: (onAdded: (String) -> Unit) -> Unit,
+    /** Nodes with a breakpoint (v0.0.4), and how to switch one on or off. */
+    val breakpoints: Set<String> = emptySet(),
+    val onToggleBreakpoint: (String) -> Unit = {},
+    /** The debugger is stopped at this node. */
+    val stoppedAt: String? = null
 )
 
 // ----------------------------------------------------------------- wording
@@ -136,7 +148,7 @@ private fun <T> PickWord(
 @Composable
 private fun TextWord(
     value: String, placeholder: String, title: String, needed: Boolean, shown: String = quoted(value),
-    numeric: Boolean = false, max: Int = 120, onValue: (String) -> Unit
+    numeric: Boolean = false, max: Int = 120, vars: List<String> = emptyList(), onValue: (String) -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
     Word(if (value.isBlank()) placeholder else shown, warn = value.isBlank() && needed) { open = true }
@@ -146,12 +158,66 @@ private fun TextWord(
             onDismissRequest = { open = false },
             title = { Text(title) },
             text = {
-                OutlinedTextField(
-                    t, { t = if (numeric) it.filter { ch -> ch.isDigit() }.take(5) else it.take(max) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text)
-                )
+                Column {
+                    OutlinedTextField(
+                        t, { t = if (numeric) it.filter { ch -> ch.isDigit() }.take(5) else it.take(max) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text)
+                    )
+                    if (vars.isNotEmpty() && !numeric) {
+                        Text("Insert a variable", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            vars.forEach { n -> AssistChip(onClick = { t = (t + "{" + n + "}").take(max) }, label = { Text(n) }) }
+                        }
+                    }
+                }
             },
             confirmButton = { TextButton(onClick = { open = false; onValue(t.trim()) }) { Text("Done") } },
+            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+/** The variable names a step in [flow] can use: its own locals, the globals, names its steps already create, then the built-in ones. */
+private fun varChoices(flow: Workflow): List<String> {
+    val globals = VarRepo.snapshot.globals.map { it.decl.name }
+    val declared = flow.vars.map { it.name } + globals.filter { g -> flow.vars.none { it.name == g } }
+    return (declared + FlowVars.SYSTEM.toList()).distinct()
+}
+
+/** A word for a variable's name. It opens the list of variables this flow can use, with a box to type a new (temporary) one. */
+@Composable
+private fun VarWord(flow: Workflow, value: String, placeholder: String, onValue: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Word(if (value.isBlank()) placeholder else value, warn = value.isBlank()) { open = true }
+    if (open) {
+        var t by remember { mutableStateOf(value) }
+        val snap by VarRepo.state.collectAsStateWithLifecycle()
+        val used = remember(flow) { VarUsage.uses(flow) }
+        val locals = flow.vars
+        val globals = snap.globals.map { it.decl }.filter { g -> locals.none { it.name == g.name } }
+        val temps = used.filter { (n, u) -> u.writes && n !in FlowVars.SYSTEM && locals.none { it.name == n } && globals.none { it.name == n } }.keys
+        fun pick(n: String) { open = false; onValue(n) }
+        @Composable fun Choice(n: String, kind: String, icon: ImageVector) {
+            Row(Modifier.fillMaxWidth().clickable { pick(n) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(10.dp))
+                Text("{$n}", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Text(kind, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text("Variable") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(t, { t = cleanName(it) }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text("Name (letters, digits, _)") },
+                        supportingText = { Text(if (t.isNotBlank() && t !in locals.map { it.name } && t !in globals.map { it.name }) "A new temporary variable. Make it a proper one in the flow's Variables." else "") })
+                    if (locals.isNotEmpty()) { SectionHeader("Local"); locals.forEach { Choice(it.name, it.type.label, it.type.icon()) } }
+                    if (globals.isNotEmpty()) { SectionHeader("Global"); globals.forEach { Choice(it.name, it.type.label, it.type.icon()) } }
+                    if (temps.isNotEmpty()) { SectionHeader("Temporary"); temps.forEach { Choice(it, "this run only", Icons.Outlined.Schedule) } }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pick(t.trim()) }) { Text("Done") } },
             dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } }
         )
     }
@@ -280,9 +346,9 @@ private fun NodeSentence(n: FlowNode, h: FlowHost) {
                     ConditionType.VAR_EQUALS, ConditionType.VAR_CONTAINS, ConditionType.VAR_GREATER, ConditionType.VAR_LESS -> {
                         val nm = c.value.substringBefore('=', ""); val ex = c.value.substringAfter('=', "")
                         Plain("the variable")
-                        TextWord(nm, "name", "Variable name (letters, digits, _)", true) { set(c.copy(value = cleanName(it) + "=" + ex)) }
+                        VarWord(h.meta, nm, "name") { set(c.copy(value = cleanName(it) + "=" + ex)) }
                         type(when (c.type) { ConditionType.VAR_EQUALS -> "equals"; ConditionType.VAR_CONTAINS -> "contains"; ConditionType.VAR_GREATER -> "is greater than"; else -> "is less than" })
-                        TextWord(ex, "a value", "Value to compare with. {other} uses another variable.", true) { set(c.copy(value = nm + "=" + it)) }
+                        TextWord(ex, "a value", "Value to compare with. {other} uses another variable.", true, vars = varChoices(h.meta)) { set(c.copy(value = nm + "=" + it)) }
                     }
                 }
             }
@@ -303,24 +369,24 @@ private fun NodeSentence(n: FlowNode, h: FlowHost) {
                     ActionType.WAIT -> { type("Wait"); TextWord(s.target, "1 s", "Milliseconds, 0 to 60000", true, shown = fmtMs(s.target), numeric = true) { set(s.copy(target = it)) } }
                     ActionType.LAUNCH_APP -> { type("Open"); AppWord(s.target, h, meta.targetPackage) { set(s.copy(target = it)) } }
                     ActionType.SCREENSHOT -> type("Take a screenshot")
-                    ActionType.NOTIFY -> { type("Show message"); TextWord(s.target, "a message", "Message", false, max = 120) { set(s.copy(target = it)) } }
+                    ActionType.NOTIFY -> { type("Show message"); TextWord(s.target, "a message", "Message", false, max = 120, vars = varChoices(h.meta)) { set(s.copy(target = it)) } }
                     ActionType.BACK -> type("Go back")
                     ActionType.HOME -> type("Go home")
                     ActionType.STOP -> type("Stop the flow")
                     ActionType.SET_VAR -> {
                         val nm = s.target.substringBefore('=', ""); val vl = s.target.substringAfter('=', "")
-                        type("Set"); TextWord(nm, "a variable", "Variable name (letters, digits, _)", true) { set(s.copy(target = cleanName(it) + "=" + vl)) }
+                        type("Set"); VarWord(h.meta, nm, "a variable") { set(s.copy(target = cleanName(it) + "=" + vl)) }
                         Plain("to")
-                        TextWord(vl, "a value", "Value. {other} uses another variable; {n}+1 counts up.", false, max = 120) { set(s.copy(target = nm + "=" + it)) }
+                        TextWord(vl, "a value", "Value. {other} uses another variable; {n}+1 counts up.", false, max = 120, vars = varChoices(h.meta)) { set(s.copy(target = nm + "=" + it)) }
                     }
                     ActionType.READ_TEXT -> {
                         val nm = s.target.substringBefore('=', ""); val sel = s.target.substringAfter('=', "")
                         type("Read the text of"); TextWord(sel, "an element", "Label, text or view id of the element", true) { set(s.copy(target = nm + "=" + it)) }
-                        Plain("into"); TextWord(nm, "a variable", "Variable name (letters, digits, _)", true) { set(s.copy(target = cleanName(it) + "=" + sel)) }
+                        Plain("into"); VarWord(h.meta, nm, "a variable") { set(s.copy(target = cleanName(it) + "=" + sel)) }
                     }
                     ActionType.READ_OCR -> {
                         type("Read the words on screen into")
-                        TextWord(s.target.substringBefore('='), "a variable", "Variable name (letters, digits, _)", true) { set(s.copy(target = cleanName(it))) }
+                        VarWord(h.meta, s.target.substringBefore('='), "a variable") { set(s.copy(target = cleanName(it))) }
                     }
                 }
             }
@@ -338,13 +404,16 @@ internal fun StepCard(n: FlowNode, h: FlowHost, expanded: Boolean, onToggle: () 
     val label = when (n.kind) { NodeKind.TRIGGER -> "WHEN"; NodeKind.CONDITION -> "IF"; NodeKind.ACTION -> "THEN" }
     val st = h.states[n.id]
     val active = h.running && h.activeNode == n.id
+    val hasBp = n.id in h.breakpoints
+    val stopped = h.stoppedAt == n.id
     val border = when {
+        stopped -> Semantic.warn(mode)
         active -> cs.primary
         st == AutomationEngine.NODE_FAILED -> Semantic.danger(mode)
         n.id in h.issueNodes -> Semantic.warn(mode).copy(alpha = 0.55f)
-        else -> cs.outline
+        else -> Color.Transparent   // the outline only appears when it says something: running, failed, or an issue
     }
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = cs.surfaceContainerLow, border = BorderStroke(if (active) 2.dp else 1.dp, border)) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = cs.surfaceContainer, border = BorderStroke(if (active) 2.dp else 1.5.dp, border)) {
         Column(Modifier.padding(horizontal = if (compact) 10.dp else 14.dp, vertical = if (compact) 8.dp else 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(22.dp).background(accent.copy(alpha = 0.18f), CircleShape), Alignment.Center) {
@@ -352,6 +421,12 @@ internal fun StepCard(n: FlowNode, h: FlowHost, expanded: Boolean, onToggle: () 
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(label, style = MaterialTheme.typography.labelSmall, color = accent, fontWeight = FontWeight.SemiBold)
+                if (n.kind != NodeKind.TRIGGER) {
+                    Box(
+                        Modifier.padding(start = 6.dp).size(28.dp).clip(CircleShape).clickable { h.onToggleBreakpoint(n.id) }.semantics { contentDescription = if (hasBp) "Remove breakpoint" else "Add breakpoint" },
+                        Alignment.Center
+                    ) { Box(Modifier.size(10.dp).background(if (hasBp) Semantic.danger(mode) else Color.Transparent, CircleShape).border(1.5.dp, if (hasBp) Semantic.danger(mode) else cs.outline, CircleShape)) }
+                }
                 Spacer(Modifier.weight(1f))
                 when {
                     active -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -606,7 +681,7 @@ internal fun StepsView(
         if (blank && !templatesHidden) {
             SectionHeader("Or start from an idea")
             flowTemplates.forEach { t ->
-                Surface(Modifier.fillMaxWidth().padding(bottom = 8.dp).clickable { onTemplate(t) }, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+                Surface(Modifier.fillMaxWidth().padding(bottom = 8.dp).clickable { onTemplate(t) }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(t.icon, null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(14.dp))
@@ -634,27 +709,107 @@ internal fun StepsView(
 
 // ----------------------------------------------------------------- adding a step
 
+private class StepOption(val icon: ImageVector, val title: String, val hint: String, val pick: () -> Unit)
+
+private fun ActionType.hint() = when (this) {
+    ActionType.CLICK -> "Tap a button or item"
+    ActionType.SCROLL_FORWARD -> "Scroll a list down"
+    ActionType.SCROLL_BACKWARD -> "Scroll a list back up"
+    ActionType.BACK -> "Press the Back button"
+    ActionType.HOME -> "Return to the home screen"
+    ActionType.LAUNCH_APP -> "Start one of your apps"
+    ActionType.WAIT -> "Pause before the next step"
+    ActionType.SCREENSHOT -> "Save what is on screen"
+    ActionType.NOTIFY -> "Pop up a short note"
+    ActionType.STOP -> "End the flow here"
+    ActionType.SET_VAR -> "Store or change a value"
+    ActionType.READ_TEXT -> "Copy an element's text into a variable"
+    ActionType.READ_OCR -> "Copy the text on screen into a variable"
+}
+
+private fun ConditionType.hint() = when (this) {
+    ConditionType.ELEMENT_EXISTS -> "A button or label is visible"
+    ConditionType.ELEMENT_MISSING -> "It is not visible"
+    ConditionType.TEXT_EQUALS -> "The text matches exactly"
+    ConditionType.TEXT_CONTAINS -> "The text includes a phrase"
+    ConditionType.APP_ACTIVE -> "Your chosen app is open"
+    ConditionType.VAR_EQUALS -> "The value matches"
+    ConditionType.VAR_CONTAINS -> "The value includes a phrase"
+    ConditionType.VAR_GREATER -> "The number is above a limit"
+    ConditionType.VAR_LESS -> "The number is below a limit"
+}
+
+private fun ConditionType.icon(): ImageVector = when (this) {
+    ConditionType.ELEMENT_EXISTS -> Icons.Outlined.Visibility
+    ConditionType.ELEMENT_MISSING -> Icons.Outlined.VisibilityOff
+    ConditionType.TEXT_EQUALS -> Icons.Outlined.TextFields
+    ConditionType.TEXT_CONTAINS -> Icons.Outlined.Search
+    ConditionType.APP_ACTIVE -> Icons.Outlined.PhoneAndroid
+    ConditionType.VAR_EQUALS -> Icons.Outlined.DragHandle
+    ConditionType.VAR_CONTAINS -> Icons.Outlined.Search
+    ConditionType.VAR_GREATER -> Icons.Outlined.ArrowUpward
+    ConditionType.VAR_LESS -> Icons.Outlined.ArrowDownward
+}
+
+/** One small heading and its options, as one rounded block with hairlines between the rows. */
 @Composable
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private fun OptionGroup(heading: String, note: String? = null, options: List<StepOption>) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp)) {
+        Text(heading, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+        if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+    }
+    Group {
+        options.forEachIndexed { i, o ->
+            if (i > 0) RowDivider()
+            Row(
+                Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = o.pick)
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(cs.secondaryContainer), Alignment.Center) {
+                    Icon(o.icon, null, Modifier.size(20.dp), tint = cs.onSecondaryContainer)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(o.title, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
+                    Text(o.hint, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+private fun actionOption(a: ActionType, onPick: (NodeKind, Condition?, Step?) -> Unit) =
+    StepOption(a.icon(), a.phrase(), a.hint()) { onPick(NodeKind.ACTION, null, Step(a, target = if (a == ActionType.WAIT) "1000" else "")) }
+
+private fun conditionOption(c: ConditionType, onPick: (NodeKind, Condition?, Step?) -> Unit) =
+    StepOption(c.icon(), c.phrase().removeSuffix("…"), c.hint()) { onPick(NodeKind.CONDITION, Condition(c, ""), null) }
+
+private val interactSteps = listOf(ActionType.CLICK, ActionType.SCROLL_FORWARD, ActionType.SCROLL_BACKWARD, ActionType.BACK, ActionType.HOME)
+private val appSteps = listOf(ActionType.LAUNCH_APP, ActionType.WAIT, ActionType.SCREENSHOT, ActionType.NOTIFY, ActionType.STOP)
+private val valueSteps = listOf(ActionType.SET_VAR, ActionType.READ_TEXT, ActionType.READ_OCR)
+private val screenChecks = listOf(ConditionType.ELEMENT_EXISTS, ConditionType.ELEMENT_MISSING, ConditionType.TEXT_EQUALS, ConditionType.TEXT_CONTAINS, ConditionType.APP_ACTIVE)
+private val variableChecks = listOf(ConditionType.VAR_EQUALS, ConditionType.VAR_CONTAINS, ConditionType.VAR_GREATER, ConditionType.VAR_LESS)
+
+/**
+ * The step picker. Steps are grouped by what they do, most used first, with a one-line hint under each name, so the
+ * list can be scanned rather than hunted through. Picking one behaves exactly as before.
+ */
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
 internal fun AddStepSheet(onDismiss: () -> Unit, onPick: (NodeKind, Condition?, Step?) -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
-            Text("Add a step", style = MaterialTheme.typography.titleLarge)
-            SectionHeader("Do something")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionType.entries.forEach { a ->
-                    AssistChip(
-                        onClick = { onPick(NodeKind.ACTION, null, Step(a, target = if (a == ActionType.WAIT) "1000" else "")) },
-                        label = { Text(a.phrase()) }, leadingIcon = { Icon(a.icon(), null, Modifier.size(18.dp)) }
-                    )
-                }
-            }
-            SectionHeader("Only if… (splits into Yes and No)")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ConditionType.entries.forEach { c ->
-                    AssistChip(onClick = { onPick(NodeKind.CONDITION, Condition(c, ""), null) }, label = { Text(c.phrase()) }, leadingIcon = { Icon(Icons.Outlined.Rule, null, Modifier.size(18.dp)) })
-                }
-            }
+            Text("Add a step", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 4.dp))
+            Text("Choose what the flow does next.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = 2.dp))
+
+            OptionGroup("Interact with the screen", options = interactSteps.map { actionOption(it, onPick) })
+            OptionGroup("Apps and timing", options = appSteps.map { actionOption(it, onPick) })
+            OptionGroup("Remember values", options = valueSteps.map { actionOption(it, onPick) })
+            OptionGroup("Only if the screen shows", "Splits the flow into Yes and No.", screenChecks.map { conditionOption(it, onPick) })
+            OptionGroup("Only if a variable", "Splits the flow into Yes and No.", variableChecks.map { conditionOption(it, onPick) })
         }
     }
 }

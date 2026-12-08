@@ -7,6 +7,7 @@ package com.avoenix.app.backup
  */
 enum class BackupCategory(val label: String, val blurb: String) {
     FLOWS("Flows", "Every flow with its steps, triggers, tags and folder"),
+    VARIABLES("Variables", "Global variables and their values. Hidden values and text read from the screen are never included"),
     OVERLAY("Overlay", "Orb and window size, opacity, tools, position and behaviour"),
     APPS("Supported apps", "Which apps are supported and what each one may do"),
     CAPTURE("Capture settings", "Recording quality and audio choice, not the captures themselves"),
@@ -16,7 +17,9 @@ enum class BackupCategory(val label: String, val blurb: String) {
 enum class BackupKind { FULL, FLOWS }
 
 /** Everything that goes into one backup file. [flows] are flow JSON objects as text; [settings] are typed values. */
-class BackupContent(val kind: BackupKind, val flows: List<String>, val settings: Map<String, Any>)
+class BackupContent(val kind: BackupKind, val flows: List<String>, val settings: Map<String, Any>,
+    /** Global variables as written by VarTransfer.export, or null for none. */
+    val variables: String? = null)
 
 class FileInfo(val size: Long, val sha256: String)
 
@@ -41,7 +44,9 @@ class ParsedBackup(
     /** Things that were left out on purpose (unknown settings from a newer version, values out of range). */
     val warnings: List<String>,
     /** Present when the file was signed (a shared flow). [SignatureInfo.valid] says whether it still matches. Null for an unsigned file. */
-    val signature: SignatureInfo? = null
+    val signature: SignatureInfo? = null,
+    /** The global variables in the file, or null when it has none. */
+    val variables: List<com.avoenix.app.vars.GlobalVar>? = null
 )
 
 /** Every way reading a backup can fail, each with wording that is safe to show the user. */

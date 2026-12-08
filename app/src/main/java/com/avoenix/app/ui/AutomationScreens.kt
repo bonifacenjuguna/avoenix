@@ -44,22 +44,10 @@ fun <T> DropdownField(label: String, options: List<T>, selected: T, name: (T) ->
     }
 }
 
-private enum class FlowDialog { RENAME, FOLDER, TAGS, INFO, DELETE, HISTORY, SHARE }
+private enum class FlowDialog { RENAME, FOLDER, TAGS, INFO, DELETE, HISTORY, SHARE, TEMPLATE }
 
 /** Starts with no name: the editor suggests "Flow N" and saves that unless the person types their own. */
 private fun newFlow() = Workflow(UUID.randomUUID().toString(), "")
-
-private fun templates(): List<Workflow> = listOf(
-    Workflow(UUID.randomUUID().toString(), "Click when label appears",
-        description = "Waits for a label, then taps it.",
-        steps = listOf(Step(ActionType.CLICK, target = "OK", waitTimeoutMs = 10_000)), timeoutMs = 30_000),
-    Workflow(UUID.randomUUID().toString(), "Launch app and screenshot",
-        description = "Opens an app and takes a screenshot.",
-        steps = listOf(Step(ActionType.LAUNCH_APP), Step(ActionType.WAIT, "2500"), Step(ActionType.SCREENSHOT)), timeoutMs = 30_000),
-    Workflow(UUID.randomUUID().toString(), "Dismiss a dialog if it shows",
-        description = "Taps a label if it is on screen.",
-        branches = listOf(Branch(Condition(ConditionType.ELEMENT_EXISTS, "Not now"), listOf(Step(ActionType.CLICK, target = "Not now")))), timeoutMs = 30_000, fallbackStop = false)
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,7 +66,6 @@ fun AutomationStudioScreen() {
     var folderFilter by remember { mutableStateOf<String?>(null) }
     var tagFilter by remember { mutableStateOf<String?>(null) }
     var dialog by remember { mutableStateOf<Pair<FlowDialog, Workflow>?>(null) }
-    var templateMenu by remember { mutableStateOf(false) }
     var onlyStarred by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val activity = remember(ctx) { Biometrics.activityOf(ctx) }
@@ -120,18 +107,10 @@ fun AutomationStudioScreen() {
             SectionHeader("Flows")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PrimaryButton("New flow", Modifier.weight(1f), Icons.Outlined.Add) { editing = newFlow() }
-                Box(Modifier.weight(1f)) {
-                    SecondaryButton("Templates", Modifier.fillMaxWidth()) { templateMenu = true }
-                    DropdownMenu(expanded = templateMenu, onDismissRequest = { templateMenu = false }) {
-                        templates().forEach { t ->
-                            DropdownMenuItem(
-                                text = { Column { Text(t.name); Text(t.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
-                                onClick = { templateMenu = false; editing = t }
-                            )
-                        }
-                    }
-                }
+                SecondaryButton("Templates", Modifier.weight(1f), Icons.Outlined.AutoAwesomeMosaic) { TemplatesNav.open() }
             }
+            Spacer(Modifier.height(8.dp))
+            SecondaryButton("Variables", Modifier.fillMaxWidth(), VariablesIcon) { VariablesNav.open() }
 
             if (flows.isNotEmpty()) {
                 OutlinedTextField(
@@ -159,7 +138,7 @@ fun AutomationStudioScreen() {
             if (flows.isEmpty()) {
                 EmptyState(Icons.Outlined.AccountTree, "No flows yet",
                     "Start from a template or build your own.",
-                    "Create a flow", onAction = { editing = newFlow() })
+                    "Browse templates", onAction = { TemplatesNav.open() })
             } else if (shown.isEmpty()) {
                 EmptyState(Icons.Outlined.SearchOff, "No matching flows", "Nothing matches your search or filter.", "Clear", onAction = { query = ""; folderFilter = null; tagFilter = null; onlyStarred = false })
             }
@@ -170,7 +149,7 @@ fun AutomationStudioScreen() {
                     Row(Modifier.padding(top = 12.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Folder, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(6.dp))
-                        Text(folder.ifEmpty { "No folder" }.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(folder.ifEmpty { "No folder" }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 list.sortedByDescending { it.favorite }.forEach { w ->
@@ -223,6 +202,7 @@ fun AutomationStudioScreen() {
                                         onClick = { menu = false; if (w.guarded) gate(w, "Remove protection from \"${w.name}\"") { Core.saveWorkflow(w.copy(guarded = false)) } else Core.saveWorkflow(w.copy(guarded = true)) })
                                     DropdownMenuItem(text = { Text("Version history") }, leadingIcon = { Icon(Icons.Outlined.History, null) }, onClick = { menu = false; gate(w, "Open the history of \"${w.name}\"") { dialog = FlowDialog.HISTORY to w } })
                                     DropdownMenuItem(text = { Text("Share…") }, leadingIcon = { Icon(Icons.Outlined.Share, null) }, onClick = { menu = false; dialog = FlowDialog.SHARE to w })
+                                    DropdownMenuItem(text = { Text("Save as template…") }, leadingIcon = { Icon(Icons.Outlined.AutoAwesomeMosaic, null) }, onClick = { menu = false; gate(w, "Use \"${w.name}\" as a template") { dialog = FlowDialog.TEMPLATE to w } })
                                     DropdownMenuItem(text = { Text("Move to folder") }, leadingIcon = { Icon(Icons.Outlined.Folder, null) }, onClick = { menu = false; dialog = FlowDialog.FOLDER to w })
                                     DropdownMenuItem(text = { Text("Edit tags") }, leadingIcon = { Icon(Icons.Outlined.Sell, null) }, onClick = { menu = false; dialog = FlowDialog.TAGS to w })
                                     DropdownMenuItem(text = { Text("Analyse") }, leadingIcon = { Icon(Icons.Outlined.Insights, null) }, onClick = { menu = false; AaiNav.open(w.id) })
@@ -321,6 +301,7 @@ fun AutomationStudioScreen() {
                     confirmButton = { TextButton(onClick = { close(); share(w, who.trim()) }) { Text("Share") } },
                     dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
             }
+            FlowDialog.TEMPLATE -> SaveAsTemplateDialog(w, close)
             FlowDialog.HISTORY -> {
                 val versions = remember(w.id) { Core.versionsOf(w.id) }
                 AlertDialog(onDismissRequest = close, title = { Text("Version history") },
@@ -390,7 +371,7 @@ private fun FlowInfoDialog(w: Workflow, runs: List<RunRecord>, running: Boolean,
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 rows.forEachIndexed { i, (k, v) ->
                     if (i > 0) HorizontalDivider(color = cs.outline.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 8.dp))
-                    Text(k.uppercase(), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                    Text(k, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                     Text(v, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
                 }
                 Text("Run history keeps the most recent 200 runs across all flows.", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)

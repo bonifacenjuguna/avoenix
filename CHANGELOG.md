@@ -10,6 +10,53 @@ then publish a GitHub release with the APK attached. The README, checksums and w
 
 ## [Unreleased]
 
+### Changed
+- **Overlay notification** — when the overlay is turned off, the card that stays in the shade is now just one wide glowing *Turn on overlay* button (power icon, label, arrow) with no title or sentence around it. Collapsed and expanded show the same button.
+- **Master switch** (menu) is now a chunkier two-line tile: bigger badge with a soft halo, *Active* / *Paused* with a status line, and a full-size switch. It still gives a haptic tap when it resumes (click) or pauses (firmer).
+- **Add a step** sheet is redesigned: steps are grouped (Interact with the screen, Apps and timing, Remember values, Only if the screen shows, Only if a variable) in rounded blocks, each with an icon tile, a name and a one-line hint. Picking a step works as before.
+- **Master switch** is a little smaller again (medium height, narrower, smaller switch).
+- **Home shortcuts** are ordered by importance: Build a flow, Templates, Inspect an app, Schedule, Activity & history, Help.
+- **Screen titles** (Automation Studio, Overlay Studio, Settings and the other top-bar titles) use Poppins Medium, bundled as `res/font/title_font.ttf`. Replace that one file to change the font.
+
+## [0.0.4] - 2026-12-06
+
+The Flow Debugger: run a flow one step at a time, in a pretend screen or on the phone, and see exactly why it did what it did.
+
+### Added
+- **Flow Debugger** — tap *Debug* in the flow editor. Breakpoints (on a step, on failure, before risky taps, at every condition, when a variable changes,
+  with conditions, hit counts and log points), Continue, Step over, Pause, Skip step, Go Yes / Go No, and Run to.
+- **Simulation mode** — run against a pretend screen (everything there, nothing there, slow, accessibility lost, wrong app, flaky). Nothing touches the phone, and time is virtual so timeouts are checked honestly.
+- **Observe mode** — real screen for reads and conditions, nothing tapped.
+- **On-device debugging with safeguards** — risky-word pause, off-app warning, idle auto-stop, protected flows ask first, and Continue / Step / Pause / Stop on the status pill.
+- **Variable Inspector** and **Watch Expressions** — origin, type and history of each variable, edit for this session, live expressions with change marks. Text read from the screen is masked and never stored.
+- **Execution Trace** — timeline of the run, shareable without values.
+- **Failure Inspector** — likely causes, what Avoenix saw, "did you mean" labels and one-tap fixes; Retry or Skip a failed step.
+- **Replay previous run** — from the debugger's recordings or from run history (including automatic runs), with a note where the flow has changed.
+- **Explore all paths** — every route, best and worst case times, unreachable steps, timeout risk and the effect of each failure.
+- Settings kept for the debugger: pause before risky taps, idle auto-stop, keep recordings, start stopped.
+
+- **Templates** (menu, Home and Automate) — Discover, My templates and Community tabs. 17 built-in templates in 7 categories with search, categories, featured, saved and recently used. Each opens a sheet with blanks to fill in (app picker, text, numbers), a plain-words outline, what it needs, a safety review, and *Add to my flows* or *Add and open in the editor*. Flows arrive switched off; places are chosen in the editor.
+- **Save as template** from any flow's menu or from My templates; the app can be left as a blank so the template works for another app.
+- **Import and share templates** as signed `.avx` files, with signer, trust and safety review shown first. Trusted publishers can be reviewed and removed.
+- **Community library** placeholder showing how signed, reviewed sharing will work (nothing connects yet).
+- **New notification card** — larger tiles, rounder, gradient when a state is on, and no expand arrow on Android 12 and later. Optional *Large notification card* (Overlay Studio) adds a pull-down card with shortcuts to Overlay Studio and Flows. The "off" card is bigger too.
+
+- **Menu in groups** — the side menu is now Automate (Templates, Schedules, Notifications, Smart Analysis), Capture and inspect, Your data and safety, and More.
+- **Public update channel** — *Check for updates* now reads from the public `Avoenix-Releases` repository, so the source repository can be private. The release workflow mirrors every verified release there, after proving the public copy is identical, and a weekly audit re-checks it. See RELEASE_DISTRIBUTION.md.
+
+### Fixed
+- **Splash logo on Light theme** — on a phone in night mode the Light splash used the white logo and it vanished on the white background. Light now always shows the full-colour logo; Dark and AMOLED Black show the white one.
+- **Moving the open window** — dragging the window no longer shrinks it into an orb. It keeps its shape, lifts while held (like the orb does) and stays where you drop it. To make it an orb, minimise it.
+
+### Changed (overlay)
+- The orb's logo is full colour on the Light theme and black and white (white on the dark orb) on Dark and AMOLED Black.
+- New **sun** quick action: switches the orb between Light, Dark and AMOLED Black without opening Settings. More quick actions are available in Overlay Studio, off by default: *Stop running flow* and *Toggle edge snap*.
+
+### Changed
+- Normal runs now use the same interpreter as the debugger (same waits, stop rules and run log as before).
+- On-device debug runs are marked "Debug · " in run history and left out of the AAI summaries.
+- Breakpoints and recordings are stored encrypted on the device.
+
 ## [0.0.3] - 2026-12-05
 
 A lock for the app, encrypted storage, much more capable flows, safer sharing and backups, haptics and a new logo.
