@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -124,6 +125,8 @@ enum class Dest(val title: String, val icon: ImageVector, val tab: Boolean) {
     NOTIFICATIONS("Notifications", Icons.Outlined.NotificationsActive, false),
     DEVELOPER("Developer", DevCodeIcon, false),
     SCHEDULES("Schedules", Icons.Outlined.Schedule, false),
+    TEMPLATES("Templates", Icons.Outlined.AutoAwesomeMosaic, false),
+    VARIABLES("Variables", VariablesIcon, false),
     ANALYSIS("Smart Analysis", Icons.Outlined.Insights, false),
     NOTIF_RULES("Notification Rules", Icons.Outlined.Rule, false),
     BACKUP("Backup & Restore", Icons.Outlined.SettingsBackupRestore, false),
@@ -163,6 +166,8 @@ fun AvoenixApp(vm: LibraryViewModel, requested: String?, consumed: () -> Unit) {
     val snack = remember { SnackbarHostState() }
     val requestPerm = rememberPermRequester()
     val current = stack.last()
+    // Keeps each page's saved state (scroll position, tab) while another page is open, so coming back lands where the person left.
+    val pageState = rememberSaveableStateHolder()
 
     var returnToDrawer by remember { mutableStateOf(false) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -186,7 +191,7 @@ fun AvoenixApp(vm: LibraryViewModel, requested: String?, consumed: () -> Unit) {
     val openHelp: (String?) -> Unit = { t -> go(Dest.HELP); helpTopic = t }
 
     // Lets any screen open a legal document (LegalNav.open("privacy")).
-    SideEffect { LegalNav.goLegal = { go(Dest.LEGAL) }; AaiNav.go = { go(Dest.ANALYSIS) } }
+    SideEffect { LegalNav.goLegal = { go(Dest.LEGAL) }; AaiNav.go = { go(Dest.ANALYSIS) }; TemplatesNav.go = { go(Dest.TEMPLATES) }; VariablesNav.go = { go(Dest.VARIABLES) } }
 
     LaunchedEffect(requested) {
         if (requested != null) {
@@ -309,12 +314,12 @@ fun AvoenixApp(vm: LibraryViewModel, requested: String?, consumed: () -> Unit) {
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
             if (previewUri == null && current.tab && !EditorState.open) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     Dest.entries.filter { it.tab }.forEach { d ->
                         NavigationBarItem(
                             selected = current == d, onClick = { go(d) },
                             icon = { Icon(d.icon, d.title) }, label = { Text(d.title, maxLines = 1) },
-                            colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.surfaceContainerHighest)
+                            colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer, selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer, selectedTextColor = MaterialTheme.colorScheme.onSurface, unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant)
                         )
                     }
                 }
@@ -327,6 +332,7 @@ fun AvoenixApp(vm: LibraryViewModel, requested: String?, consumed: () -> Unit) {
             } else {
                 val back: () -> Unit = { popBack() }
                 CompositionLocalProvider(LocalOpenHelp provides openHelp) {
+                pageState.SaveableStateProvider(current.name) {
                 when (current) {
                     Dest.HOME -> HomeScreen(vm, ::go, { scope.launch { drawer.open() } }) { previewUri = it.uri.toString() }
                     Dest.OVERLAY -> AfterFirstFrame { OverlayStudioScreen() }
@@ -341,6 +347,8 @@ fun AvoenixApp(vm: LibraryViewModel, requested: String?, consumed: () -> Unit) {
                     Dest.DEVELOPER -> DeveloperScreen(back)
                     Dest.BACKUP -> BackupRestoreScreen(back)
                     Dest.SCHEDULES -> SchedulerScreen(back)
+                    Dest.TEMPLATES -> TemplatesScreen(back)
+                    Dest.VARIABLES -> VariablesScreen(back) { go(it) }
                     Dest.ANALYSIS -> AnalysisScreen(back)
                     Dest.NOTIF_RULES -> NotificationsScreen(requestPerm, back, startTab = 1)
                     Dest.HELP -> HelpScreen(back, helpTopic)
@@ -353,6 +361,7 @@ fun AvoenixApp(vm: LibraryViewModel, requested: String?, consumed: () -> Unit) {
                     Dest.AUTO_BACKUP -> AutoBackupScreen(back)
                     Dest.RELIABILITY -> ReliabilityScreen(back)
                     Dest.UPDATES -> UpdatesScreen(back)
+                }
                 }
                 }
             }

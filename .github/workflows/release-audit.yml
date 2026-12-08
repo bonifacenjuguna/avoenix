@@ -20,3 +20,17 @@ jobs:
         with: { node-version: 20 }
       - run: node tools/release/release.mjs check
       - run: node tools/release/release.mjs verify
+      # The public mirror is what installed apps actually read. No token is needed because it is public.
+      - name: Check the public distribution mirror
+        run: |
+          set -euo pipefail
+          R="${{ vars.RELEASES_REPO || 'bonifacenjuguna/Avoenix-Releases' }}"
+          VJ="$(curl -fsSL "https://raw.githubusercontent.com/$R/main/version.json")"
+          for k in version sha256 size; do
+            [ "$(jq -r ".$k" <<<"$VJ")" = "$(jq -r ".$k" releases/latest.json)" ] || { echo "::error::$k in $R/version.json differs from releases/latest.json (the mirror is behind or ahead)"; exit 1; }
+          done
+          URL="$(jq -r .url <<<"$VJ")"
+          case "$URL" in "https://github.com/$R/releases/download/current/"*.apk) ;; *) echo "::error::Unexpected download URL $URL"; exit 1;; esac
+          curl -fsSL -o public.apk "$URL"
+          [ "$(sha256sum public.apk | cut -d' ' -f1)" = "$(jq -r .sha256 <<<"$VJ")" ] || { echo "::error::The public APK does not match the manifest"; exit 1; }
+          echo "ok: $R serves v$(jq -r .version <<<"$VJ") and the file matches"

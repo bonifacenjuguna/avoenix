@@ -74,7 +74,7 @@ fun PermissionSheet(prompt: Core.PermissionPrompt, onGrant: (Engine) -> Unit, on
                 prompt.engines.forEach { e ->
                     val ok = e !in pending
                     val (head, why) = engineWhy(e)
-                    Surface(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Surface(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
                             Icon(engineIcon(e), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
                             Spacer(Modifier.width(14.dp))

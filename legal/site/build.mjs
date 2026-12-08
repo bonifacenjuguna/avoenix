@@ -180,8 +180,8 @@ function shell({ title, desc, path, body, current = '', type = 'article' }) {
 <meta name="description" content="${esc(desc)}">
 <link rel="canonical" href="${esc(url)}">
 <meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#fbf8f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef0f4" media="(prefers-color-scheme: light)">
 <meta property="og:site_name" content="${esc(config.appName)}">
 <meta property="og:type" content="${type === 'website' ? 'website' : 'article'}">
 <meta property="og:title" content="${esc(title)}">
@@ -193,14 +193,14 @@ function shell({ title, desc, path, body, current = '', type = 'article' }) {
 <link rel="icon" type="image/png" href="/assets/favicon.png?v=${ICON_V}">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=${ICON_V}">
 <link rel="preload" href="/assets/fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
-<link rel="preload" href="/assets/fonts/inter-800.woff" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="/assets/fonts/inter-600.woff" as="font" type="font/woff" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <script src="/theme.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top"><div class="wrap bar">
-  <a class="brand" href="/" aria-label="${esc(config.appName)} home">${LOGO}<b>${esc(config.appName.toUpperCase())}</b><small>Trust centre</small></a>
+  <a class="brand" href="/" aria-label="${esc(config.appName)} home">${LOGO}<b>${esc(config.appName)}</b><small>Trust centre</small></a>
   <nav class="nav" aria-label="Main">${NAV.map(([h, t]) => `<a href="${h}"${h === current ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
   <div class="tools">
     <button class="tbtn js-only" type="button" data-search aria-label="Search documents">${icon('search')}<span class="lbl">Search</span><kbd>/</kbd></button>
@@ -227,7 +227,7 @@ ${body}
 <footer class="foot"><div class="wrap">
   <div class="foot-grid">
     <div class="foot-brand">
-      <a class="brand" href="/">${LOGO}<b>${esc(config.appName.toUpperCase())}</b></a>
+      <a class="brand" href="/">${LOGO}<b>${esc(config.appName)}</b></a>
       <p>Automation and control for Android. Everything runs on your phone.</p>
       <p><a href="mailto:${esc(config.email)}">${esc(config.email)}</a></p>
     </div>
@@ -343,55 +343,57 @@ ${rail}
 
 // ---------- home ----------
 const T = (slug) => need(slug).title;
-const task = (slug, ic, title, text) => { need(slug); return `<a class="card" href="/${slug}"><span class="ico">${icon(ic)}</span><h3>${esc(title)}</h3><p>${esc(text)}</p><span class="go">Open${icon('arrow')}</span></a>`; };
-const promise = (slug, ic, title, text) => { need(slug); return `<a class="card big" href="/${slug}"><span class="ico">${icon(ic)}</span><h3>${esc(title)}</h3><p>${esc(text)}</p><span class="go">Read how${icon('arrow')}</span></a>`; };
-const perm = (slug, ic, title, does, never) => { need(slug); return `<article class="perm"><header><span class="ico card-ico">${icon(ic)}</span><h3>${esc(title)}</h3></header><dl><div><dt class="does">What it does</dt><dd>${esc(does)}</dd></div><div><dt class="never">What it never does</dt><dd>${esc(never)}</dd></div></dl><a class="more" href="/${slug}">Read the full disclosure →</a></article>`; };
+const task = (slug, ic, title, text) => { need(slug); return `<li><a href="/${slug}">${icon(ic)}<span class="tx"><b>${esc(title)}</b><span class="d">${esc(text)}</span></span>${icon('chevron', 'chev')}</a></li>`; };
+const promise = (slug, title, text) => { need(slug); return `<li><h3>${esc(title)}</h3><p>${esc(text)}</p><a href="/${slug}">Read how<span class="sr">: ${esc(title)}</span></a></li>`; };
+const perm = (slug, ic, title, does, never) => { need(slug); return `<tr><th scope="row"><span class="nm">${icon(ic)}${esc(title)}</span><a href="/${slug}">Read the full disclosure<span class="sr"> for ${esc(title)}</span></a></th><td data-label="What it does">${esc(does)}</td><td data-label="What it never does">${esc(never)}</td></tr>`; };
 
 const permCount = (() => { try { const t = bySlug.get('permissions').body; return t.split('\n').filter((l) => /^\|/.test(l)).length - 2; } catch { return 12; } })();
-const homeBody = `<section class="hero"><div class="wrap hero-grid">
-  <div>
-    <p class="eyebrow">Trust centre</p>
-    <h1>Your phone. Your data. <em>Your call.</em></h1>
-    <p class="lead">${esc(config.appName)} keeps your flows, files and screen on your device. Here is every promise we make, every permission we ask for and every rule we ask you to follow, in plain words.</p>
-    <div class="cta"><a class="btn primary" href="/privacy-at-a-glance">Privacy in one page${icon('arrow')}</a><a class="btn" href="/data-deletion">${icon('trash')}Delete my data</a><button class="btn js-only" type="button" data-search>${icon('search')}Search</button></div>
+const homeBody = `<section class="hero"><div class="wrap">
+  <div class="hero-grid">
+    <div>
+      <h1><span>Your phone.</span><span>Your data.</span><span>Your call.</span></h1>
+      <p class="lead">${esc(config.appName)} keeps your flows, files and screen on your device. Here is every promise we make, every permission we ask for and every rule we ask you to follow, in plain words.</p>
+      <div class="cta"><a class="btn primary" href="/privacy-at-a-glance">Privacy in one page</a><a class="btn" href="/data-deletion">${icon('trash')}Delete my data</a><button class="btn quiet js-only" type="button" data-search>${icon('search')}Search</button></div>
+    </div>
+    <div class="hero-art" aria-hidden="true"><span class="bubble">Hi, I am Avo. Your flows and files stay on your phone.</span><img src="/assets/avo.png" alt="" width="360" height="470"></div>
   </div>
-  <div class="hero-art" aria-hidden="true"><span class="bubble">Hi, I am Avo. Your flows and files stay on your phone.</span><img src="/assets/avo.png" alt="" width="360" height="470"></div>
+  <ul class="facts">
+    <li class="fact"><b>0</b>flows, files or screens sent to a server</li>
+    <li class="fact"><b>0</b>ads, analytics or trackers</li>
+    <li class="fact"><b>${permCount}</b>permissions, each explained before it is asked</li>
+    <li class="fact"><b>1</b>optional internet use: Google sign-in and its small record</li>
+  </ul>
 </div></section>
 <div class="wrap">
-  <div class="facts" role="list">
-    <div class="fact" role="listitem"><b>0</b><span>flows, files or screens sent to a server</span></div>
-    <div class="fact" role="listitem"><b>0</b><span>ads, analytics or trackers</span></div>
-    <div class="fact" role="listitem"><b>${permCount}</b><span>permissions, each explained before it is asked</span></div>
-    <div class="fact" role="listitem"><b>1</b><span>optional internet use: Google sign-in and its small record</span></div>
-  </div>
-
-  <section class="sec"><h2>What do you need today?</h2><p class="sub">Pick the thing you came for. Every card goes straight to the answer.</p>
-    <div class="cards">
+  <section class="sec sec-split"><header><h2>What do you need today?</h2><p class="sub">Pick the thing you came for. Each link goes straight to the answer.</p></header>
+    <ul class="tasks">
       ${task('data-we-handle', 'layers', 'What data does Avoenix touch?', 'A plain table of every kind of data, where it lives and how long it stays.')}
       ${task('permissions', 'key', 'Why does it need these permissions?', 'Each Android permission, what it allows and what happens if you say no.')}
       ${task('data-deletion', 'trash', 'Delete my data', 'Step by step, inside the app and on your phone. Includes what Google asks for.')}
       ${task('security', 'shield', 'Is it safe? Report a problem', 'How Avoenix protects you and how to report a vulnerability.')}
       ${task('terms', 'file', 'Read the Terms of Use', 'The rules for using Avoenix and what we do not promise.')}
       ${task('contact', 'mail', 'Contact us', 'What to include so we can help you quickly.')}
-    </div>
+    </ul>
   </section>
+</div>
 
-  <section class="sec"><h2>Four promises, and where to check them</h2><p class="sub">Short claims are easy to make. Each of these links to the document that backs it up.</p>
-    <div class="cards">
-      ${promise('privacy', 'phone', 'Stays on your phone', 'Your flows, screenshots and screen content never reach a server. Signing in only adds a small sign-in record.')}
-      ${promise('accessibility-disclosure', 'eye', 'Only apps you pick', 'It observes only the apps you select and never reads password fields.')}
-      ${promise('automation-disclaimer', 'stop', 'Easy to stop', 'Emergency stop, timeouts, rate limits and a loop breaker are built in.')}
-      ${promise('third-party-services', 'shield', 'No hidden extras', 'No advertising, analytics or crash-reporting services. Every outside party is listed.')}
-    </div>
-  </section>
+<div class="band"><div class="wrap"><section class="sec"><h2>Four promises, and where to check them</h2><p class="sub">Short claims are easy to make. Each one links to the document that backs it up.</p>
+  <ul class="promises">
+    ${promise('privacy', 'Stays on your phone', 'Your flows, screenshots and screen content never reach a server. Signing in only adds a small sign-in record.')}
+    ${promise('accessibility-disclosure', 'Only apps you pick', 'It observes only the apps you select and never reads password fields.')}
+    ${promise('automation-disclaimer', 'Easy to stop', 'Emergency stop, timeouts, rate limits and a loop breaker are built in.')}
+    ${promise('third-party-services', 'No hidden extras', 'No advertising, analytics or crash-reporting services. Every outside party is listed.')}
+  </ul>
+</section></div></div>
 
+<div class="wrap">
   <section class="sec"><h2>The four sensitive permissions, in plain words</h2><p class="sub">These are powerful on any phone. Here is exactly how Avoenix limits itself.</p>
-    <div class="split">
+    <div class="perm-table"><table><thead><tr><th scope="col">Permission</th><th scope="col">What it does</th><th scope="col">What it never does</th></tr></thead><tbody>
       ${perm('accessibility-disclosure', 'access', 'Accessibility service', 'Reads text and layout in apps you select, and taps or scrolls when a flow you built runs.', 'Read password fields, work in apps you did not select, or send what it sees anywhere.')}
       ${perm('notification-access', 'bell', 'Notification access', 'Reads the title and text of notifications from apps you approve, only to match your rules.', 'Keep the words. The text is matched and dropped. History stores no notification content.')}
       ${perm('screen-capture-and-audio', 'capture', 'Screen capture and microphone', 'Takes screenshots and records the screen when you ask. Microphone audio is optional.', 'Record in secret. Android and Avoenix both show a notice, and nothing is uploaded.')}
       ${perm('overlay-disclosure', 'overlay', 'Display over other apps', 'Draws a small floating control with tools like Screenshot, Record and Observe.', 'Draw fake screens, cover other apps’ buttons or read other apps by itself.')}
-    </div>
+    </tbody></table></div>
   </section>
 
   <section class="sec" id="all"><h2>All documents</h2><p class="sub">${docs.length} documents in ${groups.length} groups. Ones marked <em>In the app</em> are also inside Avoenix and work offline.</p>
@@ -400,14 +402,14 @@ const homeBody = `<section class="hero"><div class="wrap hero-grid">
       <div class="seg js-only" role="group" aria-label="Show"><button type="button" data-k="all" aria-pressed="true">All</button><button type="button" data-k="app" aria-pressed="false">In the app</button><button type="button" data-k="web" aria-pressed="false">Website only</button></div>
     </div>
     <p class="count" id="count" aria-live="polite">${docs.length} documents</p>
-    ${groups.map((g) => `<section class="grp"><h3>${esc(g)}</h3><ul class="docs">${sorted.filter((d) => d.group === g).map((d) => `<li data-k="${d.inApp ? 'app' : 'web'}" data-t="${esc((d.title + ' ' + d.summary).toLowerCase())}"><a href="/${d.slug}"><span class="t">${esc(d.title)}</span><span class="s">${esc(d.summary)}</span></a><span class="time">${d.min} min</span><span class="chip ${d.inApp ? 'on' : 'web'}">${d.inApp ? 'In the app' : 'Website'}</span><span class="chev">${icon('chevron')}</span></li>`).join('')}</ul></section>`).join('\n')}
+    ${groups.map((g) => `<section class="grp"><h3>${esc(g)}</h3><ul class="docs">${sorted.filter((d) => d.group === g).map((d) => `<li data-k="${d.inApp ? 'app' : 'web'}" data-t="${esc((d.title + ' ' + d.summary).toLowerCase())}"><a href="/${d.slug}"><span class="t">${esc(d.title)}</span><span class="s">${esc(d.summary)}</span></a><span class="time">${d.min} min read<i>${d.inApp ? 'In the app' : 'Website only'}</i></span><span class="chev">${icon('chevron')}</span></li>`).join('')}</ul></section>`).join('\n')}
     <p id="none" class="muted" hidden>No document matches that. <a href="/contact">Ask us</a> and we will point you to the right one.</p>
   </section>
 
   <section class="cta-band"><h2>Still not sure about something?</h2><p>Write to us. A real person, ${esc(config.owner)}, reads every message. Tell us your phone model and Avoenix version and we can usually help in one reply.</p><div class="cta"><a class="btn primary" href="mailto:${esc(config.email)}">${icon('mail')}${esc(config.email)}</a><a class="btn" href="/faq">${icon('help')}Read the FAQ first</a></div></section>
 </div>`;
 writeFileSync(join(OUT, 'index.html'), shell({ title: `${config.appName} · Terms, privacy and permissions`, desc: `Plain-language privacy, permissions and terms for ${config.appName}, the Android automation app that keeps everything on your phone.`, path: '/', body: homeBody, current: '/', type: 'website' }));
-writeFileSync(join(OUT, '404.html'), shell({ title: `Not found · ${config.appName}`, desc: 'Page not found', path: '/404', body: `<section class="wrap"><div class="lost"><img src="/assets/avo.png" alt="" width="180" height="235"><h1>That page flew away</h1><p>The document you want is not here. It may have moved. Try the search, or browse the full list.</p><div class="cta"><a class="btn primary" href="/#all">Browse all documents</a><button class="btn js-only" type="button" data-search>${icon('search')}Search</button></div></div></section>` }));
+writeFileSync(join(OUT, '404.html'), shell({ title: `Not found · ${config.appName}`, desc: 'Page not found', path: '/404', body: `<section class="wrap"><div class="lost"><img src="/assets/avo.png" alt="" width="180" height="235"><h1>That page flew away</h1><p>The document you want is not here. It may have moved. Try the search, or browse the full list.</p><div class="cta"><a class="btn primary" href="/#all">Browse all documents</a><button class="btn quiet js-only" type="button" data-search>${icon('search')}Search</button></div></div></section>` }));
 
 // ---------- machine-readable files ----------
 const publicDoc = (d) => ({ slug: d.slug, title: d.title, summary: d.summary, group: d.group, version: d.version, updated: d.updated, inApp: d.inApp, url: `${config.site}/${d.slug}` });

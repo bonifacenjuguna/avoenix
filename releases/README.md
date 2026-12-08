@@ -7,7 +7,7 @@ the APK you upload, so nothing can drift and nothing is typed by hand:
 |---|---|
 | README badges, "Latest" card, releases table, app info, permissions list and verify commands | `README.md` (between the `<!-- ...:start -->` / `<!-- ...:end -->` markers) |
 | Checksums of every release | `releases/SHA256SUMS` |
-| Machine-readable manifest (version, URL, size, SHA-256, signing key) | `releases/latest.json`, usable for a future in-app "check for updates" |
+| Machine-readable manifest (version, URL, size, SHA-256, signing key) | `releases/latest.json`; the public copy phones read is `version.json` in `Avoenix-Releases` |
 | Version, file name and SHA-256 on the website's *Download and verify* page | `legal/release.json` |
 | Verify block in the GitHub release notes and an `<apk>.sha256` file next to the APK | the GitHub release itself |
 
@@ -86,3 +86,5 @@ shasum -a 256 -c SHA256SUMS --ignore-missing # macOS
 ```
 
 Windows (PowerShell): `Get-FileHash .\Avoenix_vx.y.z.apk -Algorithm SHA256`, then compare with the value in `SHA256SUMS`.
+
+6. mirrors the verified APK and `version.json` to the public `Avoenix-Releases` repository, after proving the public copy is identical. See [RELEASE_DISTRIBUTION.md](../RELEASE_DISTRIBUTION.md).

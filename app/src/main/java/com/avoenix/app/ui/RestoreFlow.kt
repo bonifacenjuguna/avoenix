@@ -86,7 +86,8 @@ class RestoreState(private val ctx: Context, private val scope: CoroutineScope, 
                         // a recovery point means "put it all back as it was"
                         d = RestoreOptions(
                             plan.flows.filter { it.status != FlowStatus.INVALID }.associate { it.parsed.id to (if (it.status == FlowStatus.NEW) FlowAction.IMPORT else FlowAction.REPLACE) },
-                            plan.changes.map { it.category }.toSet(), AppsMode.REPLACE, keepEnabled = true
+                            plan.changes.map { it.category }.toSet(), AppsMode.REPLACE, keepEnabled = true,
+                            varMode = if (plan.variables.isNullOrEmpty()) com.avoenix.app.vars.VarTransfer.Mode.SKIP else com.avoenix.app.vars.VarTransfer.Mode.REPLACE
                         )
                     }
                     plan to d
@@ -223,11 +224,12 @@ private fun PreviewDialog(p: RestoreStage.Preview, onCancel: () -> Unit, onApply
     var cats by remember { mutableStateOf(if (p.flowsOnly) emptySet<BackupCategory>() else p.defaults.settingCategories) }
     var appsMode by remember { mutableStateOf(if (p.flowsOnly) AppsMode.SKIP else p.defaults.appsMode) }
     var keepEnabled by remember { mutableStateOf(p.defaults.keepEnabled) }
+    var varMode by remember { mutableStateOf(p.defaults.varMode) }
     var trustSigner by remember { mutableStateOf(false) }
 
     val chosen = plan.flows.filter { (actions[it.parsed.id] ?: FlowAction.SKIP) != FlowAction.SKIP }
     val settingCount = plan.changes.filter { it.category in cats && it.changed }.size
-    val nothing = chosen.isEmpty() && settingCount == 0 && appsMode == AppsMode.SKIP
+    val nothing = chosen.isEmpty() && settingCount == 0 && appsMode == AppsMode.SKIP && varMode == com.avoenix.app.vars.VarTransfer.Mode.SKIP
 
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -300,6 +302,29 @@ private fun PreviewDialog(p: RestoreStage.Preview, onCancel: () -> Unit, onApply
                         Caption("Add missing only adds. Replace matches the backup.")
                     }
 
+                    val incomingVars = plan.variables.orEmpty()
+                    if (incomingVars.isNotEmpty()) {
+                        val have = com.avoenix.app.vars.VarRepo.snapshot.globals.map { it.decl.name.lowercase() }.toSet()
+                        val fresh = incomingVars.count { it.decl.name.lowercase() !in have }
+                        SectionHeader("Variables")
+                        Group {
+                            Column(Modifier.padding(16.dp)) {
+                                Text(
+                                    "${incomingVars.size} global variable${if (incomingVars.size == 1) "" else "s"} in the file: $fresh new, ${incomingVars.size - fresh} already here. " +
+                                        "Hidden values and text read from the screen are never in a file.",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                                    listOf(com.avoenix.app.vars.VarTransfer.Mode.SKIP to "Skip", com.avoenix.app.vars.VarTransfer.Mode.ADD_MISSING to "Add missing", com.avoenix.app.vars.VarTransfer.Mode.REPLACE to "Replace").forEachIndexed { i, (md, l) ->
+                                        SegmentedButton(selected = varMode == md, onClick = { varMode = md }, shape = SegmentedButtonDefaults.itemShape(i, 3)) { Text(l) }
+                                    }
+                                }
+                            }
+                        }
+                        Caption("Add missing only creates the ones you do not have. Replace also overwrites the ones with the same name, including their values.")
+                    }
+
                     if (plan.flows.isNotEmpty()) {
                         SectionHeader("Options")
                         Group { SwitchRow("Keep flows switched on", null, keepEnabled) { keepEnabled = it } }
@@ -314,6 +339,7 @@ private fun PreviewDialog(p: RestoreStage.Preview, onCancel: () -> Unit, onApply
                                 if (chosen.isNotEmpty()) add("${chosen.size} flow${if (chosen.size == 1) "" else "s"}")
                                 if (settingCount > 0) add("$settingCount setting${if (settingCount == 1) "" else "s"}")
                                 if (appsMode != AppsMode.SKIP) add("supported apps")
+                                if (varMode != com.avoenix.app.vars.VarTransfer.Mode.SKIP) add("variables")
                             }.joinToString(", ", prefix = "Will restore: "),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp)
                         )
@@ -322,7 +348,7 @@ private fun PreviewDialog(p: RestoreStage.Preview, onCancel: () -> Unit, onApply
                             PrimaryButton("Restore", Modifier.weight(1f), enabled = !nothing) {
                                 val sig = p.plan.parsed.signature
                                 if (trustSigner && sig != null && sig.valid) Core.store.trustedSigners = Core.store.trustedSigners + sig.fingerprint
-                                onApply(RestoreOptions(actions.toMap(), if (p.flowsOnly) emptySet<BackupCategory>() else cats, appsMode, keepEnabled))
+                                onApply(RestoreOptions(actions.toMap(), if (p.flowsOnly) emptySet<BackupCategory>() else cats, appsMode, keepEnabled, varMode))
                             }
                         }
                     }

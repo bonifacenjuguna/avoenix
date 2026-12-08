@@ -6,6 +6,9 @@ const get = (name) => {
   const i = args.indexOf('--' + name);
   return i < 0 ? null : args[i + 1];
 };
+// --kotlin / --gradle are optional: the workflow reads them from the build files so the badges never go stale.
+const kotlinVersion = get('kotlin') || '2.0';
+const gradleVersion = get('gradle') || '8';
 for (const name of ['manifest', 'output']) {
   if (!get(name)) throw new Error('Missing --' + name);
 }
@@ -24,6 +27,9 @@ if (!/^\d+\.\d+\.\d+$/.test(version) || !file.endsWith('.apk') ||
   throw new Error('Invalid verified distribution manifest');
 }
 
+const summary = String(manifest.summary ?? '').replace(/\s+/g, ' ').trim();
+const published = String(manifest.publishedAt ?? '').replace('T', ' ').replace(/:\d\dZ$/, ' UTC') || String(manifest.date ?? '—');
+const support = 'njugunaboniface211@gmail.com';
 const size = Number(manifest.size);
 const sizeLabel = Number.isFinite(size) ? (size / 1024 / 1024).toFixed(1) + ' MB' : '—';
 const permissions = Array.isArray(manifest.permissions) ? manifest.permissions : [];
@@ -53,9 +59,9 @@ const readme = [
   'Official Android application · Offline-first automation platform.',
   '',
   '[![Android](https://img.shields.io/badge/Android-8.0%2B-18181B?style=flat-square&labelColor=3F3F46&logo=android&logoColor=3DDC84)](#application-information)',
-  '[![Kotlin](https://img.shields.io/badge/Kotlin-2.0.20-18181B?style=flat-square&labelColor=3F3F46&logo=kotlin&logoColor=7F52FF)](https://kotlinlang.org/)',
+  '[![Kotlin](https://img.shields.io/badge/Kotlin-' + kotlinVersion + '-18181B?style=flat-square&labelColor=3F3F46&logo=kotlin&logoColor=7F52FF)](https://kotlinlang.org/)',
   '[![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-18181B?style=flat-square&labelColor=3F3F46&logo=jetpackcompose&logoColor=4285F4)](https://developer.android.com/compose)',
-  '[![Gradle](https://img.shields.io/badge/Gradle-8.14.3-18181B?style=flat-square&labelColor=3F3F46&logo=gradle&logoColor=02303A)](https://gradle.org/)',
+  '[![Gradle](https://img.shields.io/badge/Gradle-' + gradleVersion + '-18181B?style=flat-square&labelColor=3F3F46&logo=gradle&logoColor=02303A)](https://gradle.org/)',
   '',
   '[![Latest version](https://img.shields.io/badge/latest-v' + version + '-18181B?style=flat-square&labelColor=3F3F46)](' + releaseUrl + ')',
   '[![Download APK](https://img.shields.io/badge/Download-APK-18181B?style=flat-square&labelColor=3F3F46&logo=android&logoColor=3DDC84)](' + url + ')',
@@ -75,9 +81,10 @@ const readme = [
   '| Version code | ' + (manifest.versionCode ?? '—') + ' |',
   '| APK file | [' + file + '](' + url + ') |',
   '| File size | ' + sizeLabel + ' |',
-  '| Published | ' + (manifest.date ?? '—') + ' |',
+  '| Published | ' + published + ' |',
   '| **Download** | **[Download latest APK](' + url + ')** |',
   '',
+  ...(summary ? ['> ' + summary, ''] : []),
   '## SHA-256 checksum',
   '',
   'Copy the complete checksum directly from the code block.',
@@ -135,15 +142,23 @@ const readme = [
   '',
   '</details>',
   '',
-  '## Release notes',
+  '## Release notes · v' + version,
   '',
   '[Read the v' + version + ' release notes and changelog](' + releaseUrl + ')',
+  '',
+  '## Need an older version?',
+  '',
+  '> [!TIP]',
+  '> Only the newest APK is kept here. Looking for a previous release of Avoenix? Older versions may be available on request.',
+  '> [Contact the developer](mailto:' + support + ') and include the version you need.',
   '',
   '---',
   '',
   '<div align="center">',
   '',
   '[Source repository](' + sourceUrl + ') · [Latest release](' + releaseUrl + ') · [Update manifest](' + manifestUrl + ')',
+  '',
+  '© ' + new Date().getUTCFullYear() + ' Boniface Njuguna. All rights reserved.',
   '',
   '</div>',
   ''

@@ -1,134 +1,123 @@
-# Avoenix Public Release Distribution
+# Release distribution
 
-## Purpose
+How an Avoenix APK gets from "I published a release" to "it is on someone's phone", and why the source code can be private while updates keep working.
 
-Avoenix's Android source repository may eventually become private, while installed app versions must continue checking for updates and downloading signed APKs without embedding a GitHub access token in the application.
+> **In one sentence:** you publish a release in the source repository `Avoenix`; the **Release data** workflow checks the APK, records it, and mirrors it to the public repository `Avoenix-Releases`; installed apps only ever read from `Avoenix-Releases`.
 
-The public repository `bonifacenjuguna/Avoenix-Releases` is the distribution endpoint. It must contain release metadata and downloadable release assets only; application source code and signing credentials do not belong there.
+## 1. The picture
 
-## Current state
+```mermaid
+flowchart LR
+    A[You: publish release vX.Y.Z<br/>with ONE signed APK] --> B
 
-- Public distribution repository: `bonifacenjuguna/Avoenix-Releases`.
-- Its root README has been created.
-- The source repository has an Actions secret named `RELEASES_REPO_TOKEN` (added by the repository owner).
-- The token is intended to be a fine-grained token restricted to `Avoenix-Releases`, with Contents read/write permission.
-- The existing source release pipeline is `.github/workflows/release.yml`.
-- The existing release record of truth is `releases/releases.json`; the release tool generates `releases/latest.json`, checksums, README sections, and website release metadata.
-- The current app updater is implemented in `app/src/main/java/com/avoenix/app/update/UpdateRules.kt`.
-- The current v0.0.3 updater trusts only the original `Avoenix` repository URLs.
+    subgraph SRC["Avoenix  (source, can be private)"]
+      B[Release data workflow] --> C{APK checks}
+      C -->|wrong package, version<br/>or signing key| X[Stop: nothing changes]
+      C -->|passes| D[Record: releases.json, latest.json,<br/>SHA256SUMS, README, website data]
+      D --> E[Consistency check + verify against GitHub]
+    end
 
-The workflow and updater integration are implemented on the `feat/public-release-distribution` branch. The initial distribution must be bootstrapped from the latest published stable source release; at the time of this change that is v0.0.3. No future version is required or hardcoded.
+    E --> F
 
-## Intended distribution contract
+    subgraph DIST["Avoenix-Releases  (public, data only)"]
+      F[Upload APK + .sha256 to the rolling release 'current'] --> G{Download it back:<br/>SHA-256 and size match?}
+      G -->|no| Y[Stop: version.json NOT touched]
+      G -->|yes| H[Write version.json, then README]
+      H --> I[Delete older APKs]
+      I --> J[Check the public link answers 200<br/>and exactly one APK remains]
+    end
 
-### Public manifest
-
-Publish a root-level `version.json` in `Avoenix-Releases`:
-
-```text
-https://raw.githubusercontent.com/bonifacenjuguna/Avoenix-Releases/main/version.json
+    J --> K[Phone: Settings, Check for updates<br/>reads version.json, downloads, verifies, installs]
 ```
 
-It should preserve the fields required by the existing update parser and release verification:
+Why this order matters: the manifest (`version.json`) is what phones trust, so it is only written **after** the public copy of the APK has been downloaded back and proven identical to the verified file. Older APKs are removed **last**, so there is never a moment when the manifest points at nothing.
 
-- app and package
-- version and versionCode
-- date, minimum Android version, and target SDK
-- APK filename and byte size
-- SHA-256 checksum
-- public APK download URL
-- signing certificate SHA-1 and SHA-256
-- permissions when available
+## 2. One-time setup
 
-The manifest is generated from the already-validated source release metadata. Do not manually type or independently calculate values that the existing release tool already produces.
+1. **`Avoenix-Releases` must be public**, with default branch `main`. It holds no source code and no secrets, only `README.md`, `version.json` and the rolling release.
+2. **Create a token** (GitHub → Settings → Developer settings → Fine-grained tokens):
+   - Resource owner: your account. Repository access: **Only select repositories → `Avoenix-Releases`**.
+   - Permissions: **Contents: Read and write**. Nothing else. Set an expiry you will remember (put it in your calendar).
+3. **Save it as an Actions secret** in the source repo `Avoenix`: Settings → Secrets and variables → Actions → *New repository secret* → name **`RELEASES_REPO_TOKEN`**.
+4. Merge this change into `main`. The workflow file itself is a trigger, so it runs once for the newest stable release and seeds `Avoenix-Releases` (it is safe to repeat: identical files are not rewritten).
+5. Check the run's **summary page**: it lists the version, SHA-256, download link and manifest link.
 
-### Rolling APK download
+The workflow checks 1 to 3 in its first seconds (the *Preflight* step) and stops with a plain message before it records anything if one of them is wrong.
 
-Use one rolling GitHub Release in `Avoenix-Releases`, with the stable tag `current`.
+## 3. Every release
 
-- Keep exactly one APK asset in that release.
-- Give the APK a versioned filename, for example `Avoenix_v0.0.4.apk`.
-- On each successful publication, upload the new APK and remove the previous APK asset.
-- Keep the manifest's download URL pointed at the `current` release asset.
-- Do not commit APK binaries to the repository's Git history.
+1. Add a `## [x.y.z]` section to `CHANGELOG.md` (its first paragraph becomes the summary).
+2. Raise `versionName` and `versionCode` in `app/build.gradle.kts`.
+3. `./gradlew assembleRelease`, rename the APK to `Avoenix_vx.y.z.apk`.
+4. On GitHub create a release tagged `vx.y.z`, attach **that one APK**, publish.
 
-The intended download URL pattern is:
+Everything else is automatic. A pre-release is ignored on purpose.
 
-```text
-https://github.com/bonifacenjuguna/Avoenix-Releases/releases/download/current/Avoenix_vX.Y.Z.apk
-```
+## 4. What lives where
 
-## Release workflow integration
+| Thing | Where | Who writes it |
+|---|---|---|
+| Source code, signing config | `Avoenix` (private or public) | you |
+| Truth about every release | `Avoenix/releases/releases.json` | workflow (from the APK itself) |
+| Public manifest phones read | `Avoenix-Releases/version.json` | workflow |
+| Download | `Avoenix-Releases` release **`current`**, exactly one `.apk` plus its `.sha256` | workflow |
+| Download page for people | `Avoenix-Releases/README.md` | workflow (`tools/release/distribution.mjs`) |
+| Update rules in the app | `app/.../update/UpdateRules.kt` | you, rarely |
 
-Extend the existing `.github/workflows/release.yml`; do not create a parallel release pipeline.
+`version.json` is `releases/latest.json` plus three fields: the new download `url`, `distributionRepository`, `distributionTag`.
 
-The existing pipeline must remain responsible for:
+## 5. What the app trusts
 
-1. Downloading the APK attached to the source release.
-2. Validating the package, version, APK structure, and release signing certificate.
-3. Calculating SHA-256 and checking GitHub's reported digest.
-4. Updating `releases/releases.json`, `releases/latest.json`, checksums, README content, and website release metadata.
-5. Running the existing consistency and release verification checks.
+The app reads `https://raw.githubusercontent.com/bonifacenjuguna/Avoenix-Releases/main/version.json` only when you tap *Check for updates*, and accepts a download only if **all** of these hold:
 
-Only after those checks succeed, the workflow's distribution step:
+- package is `com.avoenix.app`; version looks like `1.2.3`; SHA-256 is 64 hex characters;
+- the link starts exactly with `https://github.com/bonifacenjuguna/Avoenix-Releases/releases/download/current/`, then one file name ending in `.apk` (no folders, no `..`, no query string);
+- after downloading: the SHA-256 and size match, the package and version match, and the APK is signed with **the same certificate as the installed app** (and the one named in the manifest).
 
-1. Uses `RELEASES_REPO_TOKEN` only inside GitHub Actions; never expose it to app code, logs, artifacts, or repository files.
-2. Publishes the already-validated APK to the `current` release in `Avoenix-Releases`.
-3. Replaces the previous APK asset so only the current version remains.
-4. Generates and publishes `version.json` from the verified source metadata, with the public distribution download URL.
-5. Verifies that the public asset exists, its size and SHA-256 match the source release record, and the public manifest points to that asset.
+A leaked token cannot make a phone install something: a swapped APK would have to be signed with your release key, which never leaves your machine.
 
-A failed validation or failed distribution step must fail the workflow. Do not publish an unverified APK or update the public manifest before its matching asset is available.
+## 6. Making the source repository private (read this first)
 
-## App updater migration
+> **Do not switch `Avoenix` to private until nobody depends on the old updater.**
 
-For the first app version that supports the new distribution repository (v0.0.4, when it is eventually released):
+Builds up to **v0.0.3** have the *source* repository's URLs written into them. They cannot read `Avoenix-Releases`, ever. If the source repository becomes private they get an error on *Check for updates* and are stranded.
 
-- Change `UpdateRules.MANIFEST_URL` to the public `Avoenix-Releases/main/version.json` raw URL.
-- Change `UpdateRules.RELEASE_PREFIX` to the `Avoenix-Releases/releases/download/current/` URL prefix.
-- Update `RELEASES_PAGE` to the public distribution repository's releases page.
-- Keep strict URL allow-listing, package validation, version validation, SHA-256 validation, and signing-certificate validation.
-- Update and extend `UpdateRulesTest.kt` to accept the new trusted host/path and reject unrelated hosts, paths, file types, traversal, and malformed manifests.
+Safe order:
 
-Do not weaken validation to accept arbitrary GitHub URLs.
+1. Publish **v0.0.4** (the first version that reads `Avoenix-Releases`) while `Avoenix` is still **public**. Phones on v0.0.3 find it there, as before.
+2. The same workflow run mirrors it to `Avoenix-Releases`.
+3. Install v0.0.4 on every phone you care about (or wait until others have). From now on those phones update from `Avoenix-Releases`.
+4. Only then make `Avoenix` private. The workflow keeps working (it runs inside the repository with its own token), and so do updates.
 
-## Critical v0.0.3 migration rule
+Anyone still on v0.0.3 after step 4 must install a newer APK by hand from `Avoenix-Releases`.
 
-v0.0.3 has hardcoded URLs pointing to the original `Avoenix` repository. It cannot read the new manifest or download from `Avoenix-Releases`, even if that public manifest exists.
+## 7. Safety nets
 
-Therefore:
+| Net | What it does |
+|---|---|
+| Preflight | token present, repo public, writable, branch is `main`; fails before anything is committed |
+| APK checks | package, version = tag, valid signature, pinned release key, SHA-256 vs GitHub's digest |
+| Download-back check | public copy hashed again before the manifest is allowed to change |
+| Never roll back | re-recording an older tag does not touch the public download |
+| One APK only | verified after publishing; older ones removed last |
+| Weekly audit | `Release audit` compares the public mirror with `releases/latest.json` and re-hashes the public APK; a red run emails you |
+| Unit tests | `UpdateRulesTest` (updater URL rules), `tools/release/release.test.mjs` (release tool and README generator) |
 
-1. Keep the source repository public while the migration is in progress.
-2. Publish v0.0.4 to the original `Avoenix` release as usual, so v0.0.3 can discover and install it.
-3. In the same successful release workflow, mirror the validated v0.0.4 APK and manifest to `Avoenix-Releases`.
-4. v0.0.4 then uses `Avoenix-Releases` for subsequent updates.
-5. Do not make the source repository private while users who still depend on the v0.0.3 updater need access to its manifest and release assets. Making it private will strand those installations from automatic updates.
+## 8. Troubleshooting
 
-The repository owner must decide when legacy v0.0.3 support can be retired. A new public distribution repository does not retroactively change URLs embedded in already-installed APKs.
+| Message | Meaning and fix |
+|---|---|
+| `RELEASES_REPO_TOKEN is not set` | Step 3 of the setup. |
+| `The token cannot see Avoenix-Releases` | The token was not created for that repository, or it expired. Make a new one. |
+| `can only read` | Token has Contents: Read only. Give it Read and write. |
+| `is private` | Make `Avoenix-Releases` public. Phones download without signing in. |
+| `default branch '...'` | The app reads `.../main/version.json`. Rename the branch to `main`. |
+| `public APK has SHA-256 ...` | Upload was corrupted. Re-run the workflow; the manifest was not changed. |
+| `not the newest recorded release` | A notice, not an error: an older tag was re-recorded. |
+| Check for updates says "up to date" right after a release | `raw.githubusercontent.com` caches for a few minutes. Wait and try again. |
 
-## Initial bootstrap and ongoing releases
+Re-run any time: **Actions → Release data → Run workflow** (leave *tag* blank for the newest stable release).
 
-After this change is merged into `main`, the existing `push` trigger on `.github/workflows/release.yml` resolves the newest published non-draft, non-prerelease release automatically. Since v0.0.3 is currently the newest release, it seeds `Avoenix-Releases` with `Avoenix_v0.0.3.apk` and a matching root `version.json`. No v0.0.4 release or manual version edit is required. A manual workflow dispatch can also leave `tag` blank to select the latest stable release, or provide a specific tag for an intentional re-record.
+## 9. Rotating or revoking the token
 
-Every later published stable release is mirrored through the same workflow. The manifest is built from `releases/latest.json`, the APK is uploaded before the manifest is changed, the public asset digest and size are checked, and only then are older APK assets removed. The app's new updater accepts only the exact `Avoenix-Releases` rolling-release URL prefix.
-
-## Required verification before merging
-
-- Existing release workflow validation and source release bookkeeping still pass.
-- Distribution uses the Actions secret and no token is embedded in the APK or committed files.
-- The public release contains exactly one APK asset with a versioned filename.
-- The public `version.json` matches the validated source release's version, versionCode, size, SHA-256, package, and signing certificate.
-- Downloading the public APK produces the same SHA-256 as the source release.
-- Unit tests accept the new trusted distribution URLs and reject untrusted URLs.
-- A v0.0.3 installation can still discover the v0.0.4 source-repository release.
-- A v0.0.4 installation can fetch the public manifest and download the next update from `Avoenix-Releases`.
-
-## Implementation status
-
-The integration branch contains the workflow publishing step, latest-stable tag resolution, updater endpoint migration, strict APK asset-path allow-listing, regression tests, and this operating guide. The changes are grouped for a single squash merge with the message:
-
-```text
-feat(release): publish updates through public distribution repository
-```
-
-The initial v0.0.3 APK is not copied manually or committed to Git. After the integration reaches `main`, the existing workflow push trigger will resolve and publish the latest stable release automatically.
+Create the new token, replace the `RELEASES_REPO_TOKEN` secret, delete the old token. Nothing in the app changes. If you ever suspect the token leaked, revoke it first: the worst it could do is edit files in a repository that holds only public download data.

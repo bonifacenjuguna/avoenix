@@ -74,83 +74,127 @@ fun HomeScreen(vm: LibraryViewModel, go: (Dest) -> Unit, onMenu: () -> Unit, ope
         }
 
         val workflowName = workflows.firstOrNull { it.id == active }?.name
+        val idle = !recording && workflowName == null && !observing
         SectionHeader("Running now")
-        Group {
-            if (!recording && workflowName == null && !observing) {
-                Text("Nothing is running.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+        if (idle) {
+            // Nothing to show, so nothing is boxed: one calm line.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.CheckCircle, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(12.dp))
+                Text("Nothing is running.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (recording) {
-                ListRow("Recording", "%02d:%02d".format(secs / 60, secs % 60), Icons.Outlined.Videocam, trailing = {
-                    SecondaryButton("Stop", icon = Icons.Outlined.Stop) { CaptureService.send(ctx, CaptureService.ACTION_REC_STOP) }
-                })
-            }
-            if (workflowName != null) {
-                if (recording) RowDivider()
-                ListRow(workflowName, "Flow running", Icons.Outlined.AccountTree, trailing = {
-                    DangerButton("Stop", icon = Icons.Outlined.Stop) { Core.emit(CoreEvent.EmergencyStop) }
-                })
-            }
-            if (observing) {
-                if (recording || workflowName != null) RowDivider()
-                ListRow(if (paused) "Observation paused" else "Observing selected apps", null, Icons.Outlined.Visibility, trailing = {
-                    SecondaryButton("Stop") { Core.observing.value = false; Core.observationPaused.value = false }
-                })
+        } else {
+            Group {
+                if (recording) {
+                    ListRow("Recording", "%02d:%02d".format(secs / 60, secs % 60),
+                        leading = { Icon(Icons.Outlined.Videocam, null, tint = AvoRed, modifier = Modifier.size(22.dp)) },
+                        trailing = {
+                            Button(
+                                onClick = { CaptureService.send(ctx, CaptureService.ACTION_REC_STOP) }, shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = AvoRed, contentColor = Color.White)
+                            ) {
+                                Icon(Icons.Outlined.Stop, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Stop")
+                            }
+                        })
+                }
+                if (workflowName != null) {
+                    if (recording) RowDivider()
+                    ListRow(workflowName, "Flow running", Icons.Outlined.AccountTree, trailing = {
+                        DangerButton("Stop", icon = Icons.Outlined.Stop) { Core.emit(CoreEvent.EmergencyStop) }
+                    })
+                }
+                if (observing) {
+                    if (recording || workflowName != null) RowDivider()
+                    ListRow(if (paused) "Observation paused" else "Observing selected apps", null, Icons.Outlined.Visibility, trailing = {
+                        SecondaryButton("Stop") { Core.observing.value = false; Core.observationPaused.value = false }
+                    })
+                }
             }
         }
 
-        SectionHeader("Quick actions")
-
-        // Setup tile: only while an essential permission is missing. When the last one is granted the ring turns green,
-        // the tile shows "All set" for a moment, then the grid closes up without it.
+        // Setup banner: only while an essential permission is missing. When the last one is granted the ring turns green,
+        // the banner shows "All set" for a moment, then it closes up.
         val tick = rememberTick(1500)
         val missingNow = remember(tick) { Permissions.missingEssentials(ctx) }
         var showSetup by remember { mutableStateOf(missingNow.isNotEmpty()) }
         LaunchedEffect(missingNow.isEmpty()) { if (missingNow.isEmpty()) { delay(1200); showSetup = false } else showSetup = true }
 
-        val tiles = buildList<@Composable (Modifier) -> Unit> {
-            if (showSetup) add { m ->
-                SetupTile(granted = (Permissions.ESSENTIAL_COUNT - missingNow.size).coerceIn(0, Permissions.ESSENTIAL_COUNT), total = Permissions.ESSENTIAL_COUNT, modifier = m) { go(Dest.PERMISSIONS) }
-            }
-            add { m ->
-                QuickTile(Icons.Outlined.CameraAlt, "Screenshot", m) {
-                    if (EngineControl.ensure(ctx, Engine.CAPTURE, "Screenshots need the Capture Engine.")) CaptureService.send(ctx, CaptureService.ACTION_SHOT)
-                }
-            }
-            add { m ->
-                if (recording) QuickTile(Icons.Outlined.Stop, "Stop recording", m, danger = true) { CaptureService.send(ctx, CaptureService.ACTION_REC_STOP) }
-                else QuickTile(Icons.Outlined.Videocam, "Record screen", m) {
-                    if (EngineControl.ensure(ctx, Engine.CAPTURE, "Recording needs the Capture Engine.")) CaptureService.send(ctx, CaptureService.ACTION_REC_START)
-                }
-            }
-            add { m -> QuickTile(Icons.Outlined.Search, "Inspect an app", m) { go(Dest.INSPECTOR) } }
-            add { m -> QuickTile(Icons.Outlined.AccountTree, "Build a flow", m) { go(Dest.AUTOMATION) } }
-            add { m -> QuickTile(Icons.Outlined.Schedule, "Schedule", m) { go(Dest.SCHEDULES) } }
-            add { m -> QuickTile(Icons.Outlined.History, "Activity & history", m, maxLines = 2) { go(Dest.ACTIVITY) } }
-            add { m -> QuickTile(Icons.Outlined.Lightbulb, "Help", m) { go(Dest.HELP) } }
+        if (showSetup) {
+            Spacer(Modifier.height(20.dp))
+            SetupBanner(granted = (Permissions.ESSENTIAL_COUNT - missingNow.size).coerceIn(0, Permissions.ESSENTIAL_COUNT), total = Permissions.ESSENTIAL_COUNT) { go(Dest.PERMISSIONS) }
         }
-        tiles.chunked(2).forEachIndexed { i, pair ->
-            if (i > 0) Spacer(Modifier.height(10.dp))
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { tile -> tile(Modifier.weight(1f).fillMaxHeight()) }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+
+        Spacer(Modifier.height(20.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CaptureButton(Icons.Outlined.CameraAlt, "Screenshot", Modifier.weight(1f)) {
+                if (EngineControl.ensure(ctx, Engine.CAPTURE, "Screenshots need the Capture Engine.")) CaptureService.send(ctx, CaptureService.ACTION_SHOT)
+            }
+            if (recording) CaptureButton(Icons.Outlined.Stop, "Stop recording", Modifier.weight(1f), danger = true) { CaptureService.send(ctx, CaptureService.ACTION_REC_STOP) }
+            else CaptureButton(Icons.Outlined.Videocam, "Record screen", Modifier.weight(1f)) {
+                if (EngineControl.ensure(ctx, Engine.CAPTURE, "Recording needs the Capture Engine.")) CaptureService.send(ctx, CaptureService.ACTION_REC_START)
             }
         }
+
+        SectionHeader("Shortcuts")
+        ShortcutList(
+            listOf(
+                // Ordered by how often they are needed: make something, start from a template, check it, run it on a schedule, review it.
+                Shortcut(Icons.Outlined.AccountTree, "Build a flow", "Automate taps and actions") { go(Dest.AUTOMATION) },
+                Shortcut(Icons.Outlined.AutoAwesomeMosaic, "Templates", "Start from a ready-made flow") { go(Dest.TEMPLATES) },
+                Shortcut(Icons.Outlined.Search, "Inspect an app", "See an app's interface elements") { go(Dest.INSPECTOR) },
+                Shortcut(Icons.Outlined.Schedule, "Schedule", "Run flows at set times") { go(Dest.SCHEDULES) },
+                Shortcut(Icons.Outlined.History, "Activity & history", "Events, runs and captures") { go(Dest.ACTIVITY) },
+                Shortcut(Icons.Outlined.Lightbulb, "Help", "Getting started and tips") { go(Dest.HELP) }
+            )
+        )
         Spacer(Modifier.height(24.dp))
     }
 }
 
-/** Every shortcut has the same footprint: an icon tile on top, the name underneath, nothing else. */
-private val TileMinHeight = 112.dp
-
+/** The two things people open the app to do. Saturated tonal buttons, icon beside label, sized like buttons rather than cards. */
 @Composable
-private fun QuickTile(icon: ImageVector, label: String, modifier: Modifier, enabled: Boolean = true, danger: Boolean = false, maxLines: Int = 1, onClick: () -> Unit) {
+private fun CaptureButton(icon: ImageVector, label: String, modifier: Modifier, danger: Boolean = false, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Column(
-        modifier.avCardButton(tint = if (danger) cs.error else null, enabled = enabled, onClick = onClick).heightIn(min = TileMinHeight).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    val fg = if (danger) AvoRed else cs.onPrimaryContainer
+    Row(
+        modifier.avCardButton(shape = RoundedCornerShape(20.dp), tint = if (danger) AvoRed else null, container = cs.primaryContainer, onClick = onClick)
+            .heightIn(min = 64.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center
     ) {
-        IconTile(icon, if (danger) cs.error else cs.primary, enabled)
-        Text(label, style = MaterialTheme.typography.titleSmall, color = if (enabled) cs.onSurface else cs.onSurfaceVariant, maxLines = maxLines)
+        Icon(icon, null, tint = fg, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(label, style = MaterialTheme.typography.titleSmall, color = fg, maxLines = 1)
+    }
+}
+
+private class Shortcut(val icon: ImageVector, val title: String, val subtitle: String, val onClick: () -> Unit)
+
+/**
+ * One tonal row per shortcut with a hairline of space between them. Only the outer corners are large, so the list reads as
+ * one object that can still be tapped row by row.
+ */
+@Composable
+private fun ShortcutList(items: List<Shortcut>) {
+    val cs = MaterialTheme.colorScheme
+    val big = 20.dp; val small = 6.dp
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        items.forEachIndexed { i, sc ->
+            val shape = RoundedCornerShape(
+                topStart = if (i == 0) big else small, topEnd = if (i == 0) big else small,
+                bottomStart = if (i == items.lastIndex) big else small, bottomEnd = if (i == items.lastIndex) big else small
+            )
+            Row(
+                Modifier.fillMaxWidth().avCardButton(shape = shape, onClick = sc.onClick).heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(sc.icon, null, tint = cs.primary, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(sc.title, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface, maxLines = 1)
+                    Text(sc.subtitle, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
+                }
+            }
+        }
     }
 }
 
@@ -162,30 +206,30 @@ private fun setupColor(fraction: Float, mode: ThemeMode): Color {
 }
 
 /**
- * The Permission Centre shortcut, same size as the others. The ring around the shield is the progress and the count sits
- * opposite it. Only the ring is coloured; the card itself stays neutral.
+ * The Permission Centre banner. The ring is the progress and the only coloured part; the banner itself stays neutral.
  */
 @Composable
-private fun SetupTile(granted: Int, total: Int, modifier: Modifier, onClick: () -> Unit) {
+private fun SetupBanner(granted: Int, total: Int, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val mode = themeMode()
     val fraction = if (total <= 0) 1f else granted / total.toFloat()
     val done = granted >= total
     val progress by animateFloatAsState(fraction, tween(500), label = "setupProgress")
     val ring by animateColorAsState(setupColor(fraction, mode), tween(500), label = "setupRing")
-    Column(
-        modifier.avCardButton(onClick = onClick).heightIn(min = TileMinHeight).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    Row(
+        Modifier.fillMaxWidth().avCardButton(shape = RoundedCornerShape(24.dp), onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp), Alignment.Center) {
-                CircularProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxSize(), color = ring.copy(alpha = 0.16f), strokeWidth = 4.dp, strokeCap = androidx.compose.ui.graphics.StrokeCap.Round)
-                CircularProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxSize(), color = ring, strokeWidth = 4.dp, strokeCap = androidx.compose.ui.graphics.StrokeCap.Round)
-                Icon(if (done) Icons.Outlined.Check else Icons.Outlined.Shield, null, tint = ring, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.weight(1f))
-            Text("$granted/$total", style = MaterialTheme.typography.titleMedium, color = ring)
+        Box(Modifier.size(44.dp), Alignment.Center) {
+            CircularProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxSize(), color = ring.copy(alpha = 0.16f), strokeWidth = 4.dp, strokeCap = androidx.compose.ui.graphics.StrokeCap.Round)
+            CircularProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxSize(), color = ring, strokeWidth = 4.dp, strokeCap = androidx.compose.ui.graphics.StrokeCap.Round)
+            Icon(if (done) Icons.Outlined.Check else Icons.Outlined.Shield, null, tint = ring, modifier = Modifier.size(20.dp))
         }
-        Text(if (done) "All set" else "Finish setup", style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 1)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(if (done) "All set" else "Finish setup", style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1)
+            Text("$granted of $total permissions on", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
+        }
+        Icon(Icons.Outlined.ChevronRight, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp))
     }
 }

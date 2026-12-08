@@ -11,6 +11,9 @@ object FlowVars {
     const val MAX_VARS = 32
     const val MAX_VALUE = 500
 
+    /** Names Avoenix fills in for every run. A variable of your own cannot use them. */
+    val SYSTEM = setOf("time", "date", "app", "flow", "weekday")
+
     val NAME = Regex("^[A-Za-z][A-Za-z0-9_]{0,23}$")
     private val PLACEHOLDER = Regex("\\{([A-Za-z][A-Za-z0-9_]{0,23})\\}")
     private val ARITH = Regex("^\\s*(-?\\d+(?:\\.\\d+)?)\\s*([+\\-*/])\\s*(-?\\d+(?:\\.\\d+)?)\\s*$")

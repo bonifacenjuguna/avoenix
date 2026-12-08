@@ -60,6 +60,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.avoenix.app.automation.AutomationEngine
+import com.avoenix.app.automation.DebugController
+import com.avoenix.app.debug.DebugHub
+import com.avoenix.app.debug.DebugMode
+import com.avoenix.app.debug.NodePatch
+import com.avoenix.app.debug.Phase
 import com.avoenix.app.core.*
 import java.util.UUID
 import kotlin.math.abs
@@ -265,6 +270,7 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
     var showApps by remember { mutableStateOf(false) }
     var appsBefore by remember { mutableStateOf(emptySet<String>()) }
     var showSettings by remember { mutableStateOf(false) }
+    var showVars by remember { mutableStateOf(false) }
     var showIssues by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var confirmClose by remember { mutableStateOf(false) }
@@ -275,10 +281,29 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
     var viewport by remember { mutableStateOf(IntSize.Zero) }
 
     val activeFlow by Core.activeWorkflowId.collectAsStateWithLifecycle()
-    val activeNode by Core.activeNodeId.collectAsStateWithLifecycle()
-    val states by Core.nodeStates.collectAsStateWithLifecycle()
+    val coreActiveNode by Core.activeNodeId.collectAsStateWithLifecycle()
+    val coreStates by Core.nodeStates.collectAsStateWithLifecycle()
     val runs by Core.runs.collectAsStateWithLifecycle()
-    val running = activeFlow == meta.id
+
+    // ---- Flow Debugger (v0.0.4) ----
+    val dbgSession by DebugHub.session.collectAsStateWithLifecycle()
+    val mine = dbgSession?.takeIf { it.flow.id == meta.id }
+    val dbgState = mine?.state?.collectAsStateWithLifecycle()?.value
+    // a simulation does not use the engine, so its highlighting comes from the session itself
+    val simulating = mine != null && mine.mode == DebugMode.SIMULATE && dbgState?.phase != Phase.ENDED
+    val states = if (simulating || (mine != null && dbgState?.phase == Phase.ENDED && mine.mode == DebugMode.SIMULATE)) (dbgState?.nodeStates ?: emptyMap()) else coreStates
+    val running = activeFlow == meta.id || simulating
+    val dbgStoppedAt = if (dbgState?.phase == Phase.PAUSED) dbgState.pause?.nodeId else null
+    val activeNode = if (mine != null && mine.mode == DebugMode.SIMULATE) dbgState?.currentNode else coreActiveNode
+    var showDebugLaunch by remember { mutableStateOf(false) }
+    var showInspector by remember { mutableStateOf(false) }
+    var breakpointIds by remember(meta.id) { mutableStateOf(DebugController.breakpoints(meta.id).points.map { it.nodeId }.toSet()) }
+    fun toggleBreakpoint(id: String) {
+        val next = (mine?.breakpoints() ?: DebugController.breakpoints(meta.id)).toggle(id)
+        DebugController.saveBreakpoints(meta.id, next)
+        mine?.setBreakpoints(next)
+        breakpointIds = next.points.map { it.nodeId }.toSet()
+    }
 
     val issues = remember(graph, meta.targetPackage) { graph.issues(compile(), Core.store.selectedApps) }
     val blocking = issues.filter { it.blocking }
@@ -436,7 +461,8 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
         onDelete = { deleteNode(it) },
         onAdd = { p, port -> addAt = AddTarget(p, port) },
         onAttachLoose = { attachLoose(it) },
-        addApp = { cb -> appsBefore = Core.store.selectedApps; appPick = cb; showApps = true }
+        addApp = { cb -> appsBefore = Core.store.selectedApps; appPick = cb; showApps = true },
+        breakpoints = breakpointIds, onToggleBreakpoint = { toggleBreakpoint(it) }, stoppedAt = dbgStoppedAt
     )
     val tick = rememberTick(1500)
     val engineReady = remember(tick) { EngineControl.ready(ctx, Engine.AUTOMATION) && EngineControl.ready(ctx, Engine.ACCESSIBILITY) }
@@ -548,7 +574,9 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
                         }
                         val st = states[n.id]
                         val isActive = running && activeNode == n.id
+                        val isStopped = dbgStoppedAt == n.id
                         val border = when {
+                            isStopped -> warnC
                             isActive -> primary
                             st == AutomationEngine.NODE_FAILED -> dangerC
                             isSel -> col
@@ -591,6 +619,7 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
                                 }
                             }
                         }
+                        if (n.id in breakpointIds) Box(Modifier.offset { IntOffset(((n.x - 4f) * dens).roundToInt(), ((n.y - 4f) * dens).roundToInt()) }.size(12.dp).background(dangerC, CircleShape))
                         // input port
                         if (n.kind != NodeKind.TRIGGER) {
                             val ip = inPos(n)
@@ -628,6 +657,9 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
                                 .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(20.dp)).padding(horizontal = 2.dp)
                         ) {
                             IconButton(onClick = { sheetFor = n.id }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.Edit, "Edit node", Modifier.size(18.dp)) }
+                            if (n.kind != NodeKind.TRIGGER) IconButton(onClick = { toggleBreakpoint(n.id) }, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Outlined.BugReport, if (n.id in breakpointIds) "Remove breakpoint" else "Add breakpoint", Modifier.size(18.dp), tint = if (n.id in breakpointIds) dangerC else LocalContentColor.current)
+                            }
                             IconButton(onClick = {
                                 checkpoint(); val (g, nid) = graph.duplicate(n.id)
                                 if (nid == null) toast("The trigger cannot be duplicated.") else { graph = g; selected = nid }
@@ -691,10 +723,14 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
             }
             else -> { hintText = "Ready. Tap Test run to try it."; hintLevel = 0; hintAction = {} }
         }
-        FlowStatusBar(hintText, hintLevel, running, onHint = hintAction) { if (running) Core.emit(CoreEvent.EmergencyStop) else testRun() }
+        if (mine != null) DebugBar(mine, onInspect = { showInspector = true }, onClose = {})
+        FlowStatusBar(hintText, hintLevel, running, onHint = hintAction) { if (running) { if (simulating) mine?.abort() else Core.emit(CoreEvent.EmergencyStop) } else testRun() }
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 2.dp) {
             Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 4.dp, vertical = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 ToolbarButton(Icons.Outlined.Add, "Add") { openAdd() }
+                ToolbarButton(Icons.Outlined.BugReport, "Debug", badge = breakpointIds.size.takeIf { it > 0 }) {
+                    if (blocking.isNotEmpty()) fixFirst() else if (mine != null && dbgState?.phase != Phase.ENDED) showInspector = true else showDebugLaunch = true
+                }
                 if (viewMode == 1) {
                     ToolbarButton(Icons.Outlined.AutoFixHigh, "Tidy") { checkpoint(); graph = graph.autoLayout(); fit() }
                     ToolbarButton(Icons.Outlined.FitScreen, "Fit") { fit() }
@@ -706,6 +742,40 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
     }
 
     // ---------------------------------------------------------------- sheets and dialogs
+
+    val debugActivity = com.avoenix.app.security.Biometrics.activityOf(ctx)
+    if (showDebugLaunch) DebugLaunchSheet(
+        w = compile(), graph = graph, canUseDevice = engineReady,
+        onStart = { dmode, scenario, replay, watches, realVars ->
+            val w = compile()
+            fun go() {
+                val err = DebugController.start(w, graph, dmode, scenario, replay, watches, realVars)
+                if (err != null) toast(err) else { showDebugLaunch = false; selected = null }
+            }
+            // a protected flow asks first, exactly as running it by hand does; a pretend run touches nothing
+            if (w.guarded && dmode != DebugMode.SIMULATE && debugActivity != null) com.avoenix.app.security.AppLock.guardFlow(debugActivity, "Debug this flow on the phone") { go() } else go()
+        },
+        onClose = { showDebugLaunch = false }
+    )
+    if (showInspector && mine != null) DebugInspectorSheet(
+        session = mine,
+        onPatch = { id, patch ->
+            // a fix changes the flow in the editor (undoable); the running session keeps its own copy
+            graph.node(id)?.let { n ->
+                val st = n.step
+                if (st != null) {
+                    checkpoint()
+                    graph = graph.update(n.copy(step = when (patch) {
+                        is NodePatch.Target -> st.copy(target = patch.value)
+                        is NodePatch.WaitTimeout -> st.copy(waitTimeoutMs = patch.ms)
+                        is NodePatch.OnFail -> st.copy(onFail = patch.mode)
+                    }))
+                    toast("Changed in the flow. Save it, then debug again to try it.")
+                }
+            }
+        },
+        onClose = { showInspector = false }
+    )
 
     if (confirmClose) AlertDialog(
         onDismissRequest = { confirmClose = false },
@@ -774,13 +844,14 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
             else Group(Modifier.padding(top = 8.dp)) {
                 mine.take(30).forEachIndexed { i, r ->
                     if (i > 0) RowDivider()
-                    ListRow(if (r.success) "Completed" else "Failed", "${fmtTime(r.time)} · ${r.detail}",
+                    ListRow(if (r.debug) (if (r.success) "Debug run · completed" else "Debug run · failed") else if (r.success) "Completed" else "Failed", "${fmtTime(r.time)} · ${r.detail}",
                         trailing = { StatusChip(if (r.success) "OK" else "Failed", if (r.success) okC else warnC) })
                 }
             }
         }
     }
 
+    if (showVars) FlowVariablesSheet(compile(), { meta = meta.copy(vars = it) }, { showVars = false })
     if (showSettings) ModalBottomSheet(onDismissRequest = { showSettings = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         var tagText by remember { mutableStateOf(meta.tags.joinToString(", ")) }
         val folders = remember { Core.workflows.value.map { it.folder }.filter { it.isNotBlank() }.distinct().sorted() }
@@ -794,6 +865,10 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
             }
             OutlinedTextField(tagText, { tagText = it; meta = meta.copy(tags = it.split(',').map { t -> t.trim().take(24) }.filter { t -> t.isNotEmpty() }.distinct().take(12)) },
                 label = { Text("Tags, separated by commas") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            SectionHeader("Variables")
+            Group {
+                ListRow("Variables", if (meta.vars.isEmpty()) "Values this flow remembers" else "${meta.vars.size} local variable${if (meta.vars.size == 1) "" else "s"}", icon = VariablesIcon, onClick = { showVars = true })
+            }
             SectionHeader("Limits")
             Group {
                 SliderRow("Timeout", meta.timeoutMs / 1000f, 5f..300f, "${meta.timeoutMs / 1000} s") { meta = meta.copy(timeoutMs = it.toLong() * 1000) }

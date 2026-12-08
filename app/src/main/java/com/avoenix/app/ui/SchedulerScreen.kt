@@ -108,8 +108,8 @@ fun SchedulerScreen(onBack: () -> Unit) {
             }) { Icon(Icons.Outlined.Add, "New schedule") }
         }
         TabRow(selectedTabIndex = tab, containerColor = androidx.compose.ui.graphics.Color.Transparent) {
-            Tab(tab == 0, { tab = 0 }, text = { Text("Schedules") })
-            Tab(tab == 1, { tab = 1 }, text = { Text("History") })
+            AvTab(tab == 0, { tab = 0 }, text = { Text("Schedules") })
+            AvTab(tab == 1, { tab = 1 }, text = { Text("History") })
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             if (tab == 0) {

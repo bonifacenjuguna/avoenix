@@ -74,8 +74,8 @@ private fun TileCard(t: TileInfo, added: Boolean, canAsk: Boolean, modifier: Mod
     Column(modifier.padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         // The tile as it looks in the panel: lit when it is there, plain when it is not.
         Box(
-            Modifier.size(72.dp).clip(RoundedCornerShape(22.dp))
-                .background(if (added) cs.primary else cs.surfaceContainerHigh)
+            Modifier.size(72.dp).clip(RoundedCornerShape(24.dp))
+                .background(if (added) cs.primary else cs.surfaceContainerHighest)
                 .then(if (tappable) Modifier.clickable(role = Role.Button, onClickLabel = "Add ${t.title} tile", onClick = onAdd) else Modifier),
             Alignment.Center
         ) {
