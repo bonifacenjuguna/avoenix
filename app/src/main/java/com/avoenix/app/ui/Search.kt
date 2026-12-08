@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -34,6 +35,7 @@ private val pages = listOf(
     PageEntry(Dest.LIBRARY, "Library", "Screenshots and recordings", "library files gallery screenshots recordings photos videos storage sort filter"),
     PageEntry(Dest.APPS, "Supported Apps", "Apps Avoenix may observe", "apps supported observe accessibility selected capabilities"),
     PageEntry(Dest.INSPECTOR, "UI Inspector", "Browse an app's interface elements", "inspect inspector elements hierarchy ui tree"),
+    PageEntry(Dest.VARIABLES, "Variables", "Values flows remember: global and local variables", "variable variables var global local value counter count store memory number text yes no date time type constant read-only hidden secret share reuse inspect"),
     PageEntry(Dest.SCHEDULES, "Schedules", "Run flows at set times", "schedule schedules scheduler timer time daily weekly repeat once recurring run later automatic alarm retry charging wifi battery"),
     PageEntry(Dest.ANALYSIS, "Smart Analysis", "Conflicts, logic checks, structure and dependencies", "analysis analyse analyze smart aai conflict conflicts clash logic contradiction dead branch unreachable dependency dependencies map weakness problem check validate review health"),
     PageEntry(Dest.NOTIF_RULES, "Notification Rules", "Notifications · run flows when a notification matches", "notification notifications rule rules trigger match keyword title text app listener access whatsapp message dismiss cooldown"),
@@ -95,33 +97,30 @@ fun buildHits(q: String, workflows: List<Workflow>, items: List<MediaItem>, acti
     return out
 }
 
-/** Menu button and search field side by side. */
+/** One pill: the menu (or back, while searching) sits inside the field, the way Google's own search bars do. */
 @Composable
 fun SearchRow(query: String, onQuery: (String) -> Unit, onFocus: (Boolean) -> Unit, searching: Boolean, onExit: () -> Unit, onMenu: () -> Unit, onSubmit: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (searching) IconButton(onClick = onExit, modifier = Modifier.size(44.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Exit search") }
-        else IconButton(onClick = onMenu, modifier = Modifier.size(44.dp)) { Icon(Icons.Outlined.Menu, "Open menu") }
-        Spacer(Modifier.width(4.dp))
-        Row(
-            Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 12.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Icons.Outlined.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(10.dp))
-            Box(Modifier.weight(1f).onFocusChanged { onFocus(it.hasFocus) }, contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) Text("Search", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                BasicTextField(
-                    value = query, onValueChange = onQuery,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSubmit() })
-                )
-            }
-            if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.Close, "Clear search", modifier = Modifier.size(18.dp)) }
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp).height(56.dp).clip(CircleShape).background(cs.surfaceContainerHigh).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (searching) IconButton(onClick = onExit, modifier = Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Exit search") }
+        else IconButton(onClick = onMenu, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.Menu, "Open menu") }
+        Box(Modifier.weight(1f).onFocusChanged { onFocus(it.hasFocus) }, contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) Text("Search Avoenix", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant, maxLines = 1)
+            BasicTextField(
+                value = query, onValueChange = onQuery,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
+                cursorBrush = SolidColor(cs.onSurface),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSubmit() })
+            )
         }
+        if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.Close, "Clear search", modifier = Modifier.size(20.dp)) }
+        else Icon(Icons.Outlined.Search, null, tint = cs.onSurfaceVariant, modifier = Modifier.padding(end = 14.dp).size(22.dp))
     }
 }
 
@@ -131,7 +130,7 @@ fun SearchPanel(query: String, hits: List<Hit>, recents: List<String>, onPick: (
     if (query.isBlank()) {
         if (recents.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("RECENT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                Text("Recent", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).padding(start = 16.dp))
                 TextButton(onClick = onClearRecents) { Text("Clear") }
             }
             Group { recents.forEachIndexed { i, r -> if (i > 0) RowDivider(); ListRow(r, null, Icons.Outlined.History, onClick = { onPick(r) }) } }

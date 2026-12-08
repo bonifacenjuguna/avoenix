@@ -3,8 +3,8 @@ title: Data Avoenix handles
 summary: A plain table of every kind of data, where it lives, how long, and whether it leaves your phone.
 group: Privacy and data
 order: 2
-version: 1.2
-updated: 2026-12-05
+version: 1.3
+updated: 2026-12-07
 ---
 # Data Avoenix handles
 
@@ -24,11 +24,13 @@ Nothing in this table is sent to us except the sign-in record, and only if you s
 | Linked sign-in IDs (Google) | Show what is linked | Private storage | Until you unlink or uninstall | No |
 | Sign-in tokens | Prove who you are once | Not stored | Discarded straight away | Sent to Google, and to our server once so it can check it with Google (not kept) |
 | Sign-in record: Google ID, name, email, install ID, phone model, Android and app version, country, first and last seen | Count and support users | Avoenix server | Until you remove it in the app or ask us | Yes, only if you sign in |
-| Backup files (.avx) | Move or keep your flows | Where you save them | Until you delete them | No (unless you share) |
+| Backup files (.avx) | Move or keep your flows and variables | Where you save them | Until you delete them | No (unless you share) |
 | Run and activity history | Show what happened | Memory and private storage | See retention setting | No |
 | Flow run history with each step's result (no text read from the screen) | Show what a run did | Private storage, encrypted | The newest 100 runs, until you clear it | No (unless you share it, with names hidden if you choose) |
 | Flow version history | Take a change back | Private storage, encrypted | The newest 10 versions per flow, deleted with the flow | No |
-| Variables of a running flow, and text read from the screen into them | Let a flow count, compare and decide | Memory only | Until the flow ends | No |
+| Temporary variables of a running flow, and text read from the screen into them | Let a flow count, compare and decide | Memory only | Until the flow ends | No |
+| Saved variables you create in the Variable Manager (global ones, and the values of a flow's own local ones): name, type, rules and current value | Let flows remember and share a count, a setting or a yes or no | Private storage, encrypted | Until you delete the variable, or the flow for a local one | No (unless you share it in a backup; hidden values and text read from the screen are never included) |
+| Short change trail of a saved variable (when, by which flow or by you, and the old and new value, except for hidden variables) | Show what changed it and let you put a value back | Private storage, encrypted | The last 8 changes per variable, until you clear them or delete the variable | No |
 | A place you chose for a place trigger (latitude, longitude, size, name) | Start a flow when you arrive or leave | Inside the flow, in private storage | Until you change or delete the flow | No (unless you share the flow) |
 | Your phone's position while a place trigger is switched on | Work out arriving and leaving | Memory only, each fix is compared and dropped | Not kept | No |
 | Backup password, if you chose to remember it | One-touch backup and restore | Private storage, encrypted with a key that needs your fingerprint or face | Until you remove it, or Android removes the key when fingerprints change | No |

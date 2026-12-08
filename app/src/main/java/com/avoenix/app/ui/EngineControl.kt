@@ -1,6 +1,7 @@
 package com.avoenix.app.ui
 
 import android.content.Context
+import android.widget.Toast
 import com.avoenix.app.automation.AutomationEngine
 import com.avoenix.app.capture.CaptureService
 import com.avoenix.app.core.*
@@ -10,9 +11,35 @@ import com.avoenix.app.permissions.Permissions
 /** Single place where engines are switched on/off so each stays independent. */
 object EngineControl {
 
+    /**
+     * The master switch. Off: everything that is running stops and nothing starts, but each engine's own choice is kept.
+     * On: the engines the person had on run again.
+     */
+    fun setAppOn(ctx: Context, on: Boolean) {
+        val s = Core.store
+        if (s.appOn == on) return
+        s.appOn = on
+        Core.appOn.value = on
+        if (on) {
+            Core.log(Engine.AUTOMATION, "Avoenix switched on")
+            reconcile(ctx)
+        } else {
+            AutomationEngine.stopCurrent("Avoenix paused")
+            Core.observing.value = false
+            Core.observationPaused.value = false
+            OverlayService.pause(ctx)
+            if (Core.recording.value) CaptureService.send(ctx, CaptureService.ACTION_REC_STOP)
+            CaptureService.send(ctx, CaptureService.ACTION_RELEASE)
+            com.avoenix.app.notifrules.NotifRuntime.stop()
+            Core.log(Engine.AUTOMATION, "Avoenix paused: everything stopped", Severity.WARNING)
+        }
+        com.avoenix.app.automation.SystemTriggers.refresh()
+    }
+
     /** Returns a message when the switch needs the user to grant something first. */
     fun setEnabled(ctx: Context, e: Engine, on: Boolean): String? {
         val store = Core.store
+        if (on && !store.appOn) return "Avoenix is paused. Switch it on in the menu."
         when (e) {
             Engine.OVERLAY -> {
                 if (on) {
@@ -99,6 +126,7 @@ object EngineControl {
      * raises the permission sheet (which explains what is needed and offers one button) and returns false.
      */
     fun ensure(ctx: Context, e: Engine, reason: String): Boolean {
+        if (!Core.store.appOn) { Toast.makeText(ctx, "Avoenix is paused", Toast.LENGTH_SHORT).show(); return false }
         val missing = needs(e).filter { !ready(ctx, it) }
         if (missing.isEmpty()) return true
         Core.permissionPrompt.value = Core.PermissionPrompt(
@@ -132,7 +160,7 @@ object EngineControl {
             } else if (!Core.overlayRunning.value) {
                 runCatching { OverlayService.start(ctx) }
             }
-        } else if (Core.overlayRunning.value) OverlayService.stop(ctx)
+        } else if (Core.overlayRunning.value) { if (s.appOn) OverlayService.stop(ctx) else OverlayService.pause(ctx) }
 
         val told = s.alertedEngines
         val fresh = lost.filter { it.name !in told }

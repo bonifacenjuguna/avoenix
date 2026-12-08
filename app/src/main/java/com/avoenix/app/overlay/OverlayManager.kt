@@ -5,6 +5,10 @@ import android.view.WindowManager
 import com.avoenix.app.core.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 
 /**
  * Owns every Avoenix overlay window (control window + status pill) and keeps them in step with
@@ -25,6 +29,7 @@ class OverlayManager(private val ctx: Context, host: OverlayHost) {
     private val recordingHides get() = Core.recording.value && !Core.store.overlayWhileRecording
     private val visible get() = !captureHidden && !userHidden && !recordingHides
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun start() {
         apply()
         scope.launch {
@@ -33,6 +38,13 @@ class OverlayManager(private val ctx: Context, host: OverlayHost) {
             ) { _, _, _, _, _ -> Unit }.collect {
                 if (visible) { control.refresh(); status.sync(true) }
             }
+        }
+        // the debugger's stop and go controls follow the session's phase
+        scope.launch {
+            com.avoenix.app.debug.DebugHub.session
+                .flatMapLatest { s -> s?.state?.map { it.phase to it.pause?.nodeId } ?: flowOf(null) }
+                .distinctUntilChanged()
+                .collect { if (visible) status.sync(true) }
         }
         scope.launch { Core.recording.collect { apply() } }
         scope.launch { Core.overlayLocked.collect { control.setLocked(it) } }
@@ -59,6 +71,9 @@ class OverlayManager(private val ctx: Context, host: OverlayHost) {
     }
 
     fun moveToStart() { if (visible) control.goToStart() }
+
+    /** The sun on the orb changed the overlay theme: the status pill follows (the orb has already restyled itself). */
+    fun onOverlayThemeChanged() { if (visible) status.sync(true) }
 
     fun applySettings() { apply(); if (visible) { control.restyle(); status.sync(true) } }
 

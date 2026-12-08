@@ -24,8 +24,8 @@ android {
         applicationId = "com.avoenix.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.0.3"
+        versionCode = 6
+        versionName = "0.0.4"
 
         val googleWebClientId = credential("GOOGLE_WEB_CLIENT_ID")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")

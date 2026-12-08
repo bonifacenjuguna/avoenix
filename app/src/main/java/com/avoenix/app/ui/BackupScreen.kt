@@ -229,6 +229,7 @@ private fun CreateSheet(flowCount: Int, onDismiss: () -> Unit, onGo: (Set<Backup
                     if (i > 0) RowDivider()
                     val detail = when (c) {
                         BackupCategory.FLOWS -> "$flowCount flow${if (flowCount == 1) "" else "s"}"
+                        BackupCategory.VARIABLES -> com.avoenix.app.vars.VarRepo.snapshot.globals.size.let { "$it global variable${if (it == 1) "" else "s"}" }
                         BackupCategory.APPS -> "${s.selectedApps.size} app${if (s.selectedApps.size == 1) "" else "s"}"
                         else -> c.blurb
                     }

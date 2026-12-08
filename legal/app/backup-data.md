@@ -3,8 +3,8 @@ title: Backup and restore data
 summary: What a backup file contains, how it is protected, and what it never includes.
 group: Privacy and data
 order: 9
-version: 1.1
-updated: 2026-12-05
+version: 1.2
+updated: 2026-12-07
 ---
 # Backup and restore data
 
@@ -12,7 +12,7 @@ A backup is one file with the extension `.avx`, made on your phone and saved whe
 
 ## What it can contain
 
-Your flows, and optionally your settings: overlay, capture settings, preferences and Supported Apps.
+Your flows (including the definitions of each flow's own local variables), and optionally your global variables and your settings: overlay, capture settings, preferences and Supported Apps. A global variable is saved with its rules and its current value. A variable you marked hidden, or that may hold text read from the screen, is saved without any value, so such text never leaves the phone in a backup. A single shared flow also carries the definitions (never the values) of the global variables it uses, so the other phone can create them.
 
 ## What it never contains
 

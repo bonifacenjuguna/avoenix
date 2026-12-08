@@ -4,7 +4,9 @@
 #   3. REFUSES the file if it is the wrong app, the wrong version or not signed with the Avoenix release key
 #   4. rewrites releases/releases.json, SHA256SUMS, latest.json, the README and the website's download page
 #   5. adds a verify block to the release notes and uploads <apk>.sha256 next to the APK
-# Nothing is typed in by hand. See releases/README.md.
+#   6. mirrors the verified APK, its checksum and a version.json manifest to the PUBLIC distribution repository
+#      (Avoenix-Releases, rolling tag "current"), so this source repository can be private. Installed apps read from there.
+# Nothing is typed in by hand. See releases/README.md and RELEASE_DISTRIBUTION.md.
 name: Release data
 on:
   release:
@@ -35,6 +37,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.event.release.tag_name || inputs.tag || '' }}
       BRANCH: ${{ github.event.repository.default_branch }}
+      # The public repository installed apps read from. Override with a repository variable of the same name if it ever moves
+      # (the app's UpdateRules.kt must then be changed and released too).
+      RELEASES_REPO: ${{ vars.RELEASES_REPO || 'bonifacenjuguna/Avoenix-Releases' }}
     steps:
       - name: Resolve the latest published stable release
         run: |
@@ -44,6 +49,21 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Release tag '$TAG' must look like v1.2.3"; exit 1; }
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      # Fails in the first seconds, before anything is recorded or committed, if the distribution side cannot work.
+      - name: Preflight, can the public distribution repository be published to?
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "$GH_TOKEN" ] || { echo "::error::The Actions secret RELEASES_REPO_TOKEN is not set. Create a fine-grained token for $RELEASES_REPO with Contents: read and write, and save it as that secret (RELEASE_DISTRIBUTION.md, section 2)."; exit 1; }
+          INFO="$(gh api "repos/$RELEASES_REPO")" || { echo "::error::The token cannot see $RELEASES_REPO. It must be a fine-grained token that includes that repository."; exit 1; }
+          [ "$(jq -r .private <<<"$INFO")" = "false" ] || { echo "::error::$RELEASES_REPO is private. It must be public: installed apps download from it without signing in."; exit 1; }
+          [ "$(jq -r .permissions.push <<<"$INFO")" != "false" ] || { echo "::error::The token can only read $RELEASES_REPO. Give it Contents: read and write."; exit 1; }
+          DB="$(jq -r .default_branch <<<"$INFO")"
+          [ "$DB" = "main" ] || { echo "::error::$RELEASES_REPO has default branch '$DB', but the app reads .../$RELEASES_REPO/main/version.json. Rename the branch to main."; exit 1; }
+          echo "DIST_BRANCH=$DB" >> "$GITHUB_ENV"
+          echo "Distribution repository $RELEASES_REPO is public, writable and on branch $DB."
 
       - uses: actions/checkout@v4
         with:
@@ -97,6 +117,11 @@ jobs:
           git add README.md releases legal/release.json
           if git diff --cached --quiet; then echo "Nothing to commit: files were already up to date."; exit 0; fi
           git commit -m "chore(release): record $TAG ($APK_NAME): checksum, size and README"
+          # Some tracked files (e.g. gradlew.bat, via the *.bat eol=crlf rule in .gitattributes) show as "modified" on the runner
+          # because of line-ending normalisation. That blocks `git pull --rebase`, and stash cannot clear it. Ignore them here;
+          # they are not part of the release commit.
+          echo "---- unrelated modified files (ignored for the rebase) ----"; git status --short
+          git diff --name-only -z | xargs -0 -r git update-index --assume-unchanged
           for i in 1 2 3; do
             git pull --rebase origin "$BRANCH" && git push origin "HEAD:$BRANCH" && exit 0
             echo "push failed, retrying ($i)"; sleep 5
@@ -110,64 +135,110 @@ jobs:
       - name: Confirm GitHub serves exactly what the README says
         run: node tools/release/release.mjs verify
 
-      - name: Publish the latest verified APK to Avoenix-Releases
+      - name: Publish the verified APK to the public distribution repository
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
-          RELEASES_REPO: bonifacenjuguna/Avoenix-Releases
         run: |
           set -euo pipefail
           MANIFEST="releases/latest.json"
           APK="dl/$APK_NAME"
-          [ -s "$APK" ] || { echo "::error::Verified APK is missing"; exit 1; }
-          [ -n "$GH_TOKEN" ] || { echo "::error::RELEASES_REPO_TOKEN is not configured"; exit 1; }
+          [ -s "$APK" ] || { echo "::error::The verified APK is missing"; exit 1; }
+          [ -s dl/notes.md ] || { echo "::error::The release notes were not prepared"; exit 1; }
 
-          # A single rolling release is used for every app version. The tag never contains a version.
+          # Re-recording an older tag must never roll the public download back to an older version.
+          NEWEST="$(jq -r .version "$MANIFEST")"
+          if [ "$NEWEST" != "$VERSION" ]; then
+            echo "::notice::$TAG is not the newest recorded release (that is v$NEWEST). The public distribution was left alone."
+            exit 0
+          fi
+
+          retry() { local n=0; until "$@"; do n=$((n+1)); [ $n -ge 4 ] && return 1; echo "retrying ($n)..."; sleep $((n*4)); done; }
+
+          # One rolling release for every version. The tag never contains a version number.
           if ! gh release view current --repo "$RELEASES_REPO" >/dev/null 2>&1; then
-            gh release create current --repo "$RELEASES_REPO" --title "Avoenix — Current Release" \
-              --notes "Official rolling distribution release. The attached APK and version.json are maintained by the Avoenix release workflow." \
-              --target "$BRANCH"
+            gh release create current --repo "$RELEASES_REPO" --target "$DIST_BRANCH" --title "Avoenix v$VERSION" \
+              --notes "Official rolling distribution release. The APK and version.json here are maintained by the Avoenix release workflow."
           fi
 
-          # Upload first. --clobber replaces the same asset name during re-runs.
-          gh release upload current "$APK" --repo "$RELEASES_REPO" --clobber
+          # 1) Upload the APK and its checksum file. --clobber makes a re-run safe.
+          ( cd dl && sha256sum "$APK_NAME" > "$APK_NAME.sha256" )
+          retry gh release upload current "$APK" "dl/$APK_NAME.sha256" --repo "$RELEASES_REPO" --clobber
 
-          # Build the manifest only from metadata already validated by release.mjs.
-          jq --arg url "https://github.com/$RELEASES_REPO/releases/download/current/$APK_NAME" \
-             --arg repo "$RELEASES_REPO" \
-             '. + {url:$url, distributionRepository:$repo, distributionTag:"current"}' \
-             "$MANIFEST" > dl/version.json
-          CONTENT="$(base64 -w0 dl/version.json)"
-          if CURRENT="$(gh api "repos/$RELEASES_REPO/contents/version.json" 2>/dev/null)"; then
-            SHA="$(jq -r .sha <<<"$CURRENT")"
-            gh api --method PUT "repos/$RELEASES_REPO/contents/version.json" \
-              -f message="chore(release): publish $TAG manifest" -f content="$CONTENT" -f sha="$SHA" >/dev/null
-          else
-            gh api --method PUT "repos/$RELEASES_REPO/contents/version.json" \
-              -f message="chore(release): publish $TAG manifest" -f content="$CONTENT" >/dev/null
-          fi
+          # 2) Prove the PUBLIC copy is the verified file BEFORE the manifest is allowed to point at it.
+          #    The file is downloaded back and hashed: GitHub's own digest field can lag behind an upload, so it is not relied on.
+          rm -rf dl/public && mkdir -p dl/public
+          retry gh release download current --repo "$RELEASES_REPO" --pattern "$APK_NAME" --dir dl/public --clobber
+          WANT_SHA="$(jq -r .sha256 "$MANIFEST")"; WANT_SIZE="$(jq -r .size "$MANIFEST")"
+          GOT_SHA="$(sha256sum "dl/public/$APK_NAME" | cut -d' ' -f1)"; GOT_SIZE="$(stat -c %s "dl/public/$APK_NAME")"
+          [ "$GOT_SHA" = "$WANT_SHA" ] || { echo "::error::The public APK has SHA-256 $GOT_SHA, expected $WANT_SHA. The manifest was NOT changed."; exit 1; }
+          [ "$GOT_SIZE" = "$WANT_SIZE" ] || { echo "::error::The public APK is $GOT_SIZE bytes, expected $WANT_SIZE. The manifest was NOT changed."; exit 1; }
 
-          # Verify the published asset against the source manifest before removing older APKs.
+          # put_file <path in repo> <local file> <commit message>: creates or updates, and does nothing if the content is already identical.
+          put_file() {
+            local path="$1" file="$2" msg="$3" cur sha
+            if cur="$(gh api "repos/$RELEASES_REPO/contents/$path?ref=$DIST_BRANCH" 2>/dev/null)"; then
+              if [ "$(jq -r .content <<<"$cur" | tr -d '\n' | base64 -d | sha256sum | cut -d' ' -f1)" = "$(sha256sum "$file" | cut -d' ' -f1)" ]; then
+                echo "$path is already up to date."; return 0
+              fi
+              sha="$(jq -r .sha <<<"$cur")"
+              retry gh api --method PUT "repos/$RELEASES_REPO/contents/$path" -f branch="$DIST_BRANCH" -f message="$msg" -f content="$(base64 -w0 "$file")" -f sha="$sha" >/dev/null
+            else
+              retry gh api --method PUT "repos/$RELEASES_REPO/contents/$path" -f branch="$DIST_BRANCH" -f message="$msg" -f content="$(base64 -w0 "$file")" >/dev/null
+            fi
+          }
+
+          # 3) The manifest is built only from metadata the release tool already validated; the one thing added is where the file now lives.
+          jq --arg url "https://github.com/$RELEASES_REPO/releases/download/current/$APK_NAME" --arg repo "$RELEASES_REPO" \
+             '. + {url:$url, distributionRepository:$repo, distributionTag:"current"}' "$MANIFEST" > dl/version.json
+          jq -e --arg n "$APK_NAME" '(.file == $n) and (.url | endswith("/current/" + $n)) and (.sha256 | test("^[0-9a-f]{64}$"))' dl/version.json >/dev/null \
+            || { echo "::error::The generated manifest does not describe the uploaded file"; exit 1; }
+          put_file version.json dl/version.json "chore(release): publish $TAG manifest"
+
+          # 4) The rolling release page carries the release notes; the repository README carries the download card.
+          retry gh release edit current --repo "$RELEASES_REPO" --title "Avoenix v$VERSION" --notes-file dl/notes.md
+          KOTLIN="$(grep -oP 'org\.jetbrains\.kotlin\.android"\) version "\K[0-9.]+' build.gradle.kts | head -1 || true)"
+          GRADLE="$(grep -oP 'gradle-\K[0-9.]+(?=-bin)' gradle/wrapper/gradle-wrapper.properties | head -1 || true)"
+          node tools/release/distribution.mjs --manifest dl/version.json --output dl/distribution-README.md \
+            ${KOTLIN:+--kotlin "$KOTLIN"} ${GRADLE:+--gradle "$GRADLE"}
+          put_file README.md dl/distribution-README.md "docs(release): latest download is v$VERSION"
+
+          # 5) Only now remove older APKs and checksum files, so there is never a moment with no valid download.
           RELEASE="$(gh api "repos/$RELEASES_REPO/releases/tags/current")"
-          ASSET="$(jq -c --arg n "$APK_NAME" '.assets[] | select(.name == $n)' <<<"$RELEASE")"
-          [ -n "$ASSET" ] || { echo "::error::Distribution APK asset was not found"; exit 1; }
-          [ "$(jq -r .size <<<"$ASSET")" = "$(jq -r .size "$MANIFEST")" ] || { echo "::error::Distribution APK size mismatch"; exit 1; }
-          REMOTE="$(jq -r '.digest // ""' <<<"$ASSET" | sed 's/^sha256://')"
-          [ -n "$REMOTE" ] && [ "$REMOTE" = "$(jq -r .sha256 "$MANIFEST")" ] || { echo "::error::Distribution APK SHA-256 mismatch or unavailable"; exit 1; }
-
-          # The rolling release page is the single home for the APK and original source notes.
-          gh release edit current --repo "$RELEASES_REPO" --title "Avoenix v$VERSION" --notes-file dl/notes.md
-
-          # README stays concise: current version, direct APK link and release-page link.
-          node tools/release/distribution.mjs --manifest dl/version.json --output dl/distribution-README.md
-          README_CONTENT="$(base64 -w0 dl/distribution-README.md)"
-          README_CURRENT="$(gh api "repos/$RELEASES_REPO/contents/README.md")"
-          README_SHA="$(jq -r .sha <<<"$README_CURRENT")"
-          gh api --method PUT "repos/$RELEASES_REPO/contents/README.md" \
-            -f message="docs(release): update latest download pointer to v$VERSION" \
-            -f content="$README_CONTENT" -f sha="$README_SHA" >/dev/null
-
-          # Keep exactly one APK asset in the rolling release; leave non-APK assets untouched.
-          jq -r --arg keep "$APK_NAME" '.assets[] | select((.name | endswith(".apk")) and .name != $keep) | .id' <<<"$RELEASE" |
+          jq -r --arg a "$APK_NAME" --arg c "$APK_NAME.sha256" \
+            '.assets[] | select(((.name | endswith(".apk")) and .name != $a) or ((.name | endswith(".apk.sha256")) and .name != $c)) | .id' <<<"$RELEASE" |
           while read -r id; do [ -z "$id" ] || gh api --method DELETE "repos/$RELEASES_REPO/releases/assets/$id" >/dev/null; done
 
-          echo "Published $TAG as $APK_NAME to $RELEASES_REPO/current"
+          # 5b) Make the public release look as new as it is. The rolling release is created once and only edited afterwards, so GitHub keeps
+          #     showing the day it was first created, and its tag still points at an old commit. Move the tag to the commit that now holds this
+          #     version's manifest and README, then re-publish the release so its date is today. Assets and the download link stay the same.
+          HEAD_SHA="$(gh api "repos/$RELEASES_REPO/commits/$DIST_BRANCH" --jq .sha)"
+          gh api --method PATCH "repos/$RELEASES_REPO/git/refs/tags/current" -f sha="$HEAD_SHA" -F force=true >/dev/null \
+            || echo "::warning::Could not move the 'current' tag to $HEAD_SHA"
+          retry gh release edit current --repo "$RELEASES_REPO" --draft=true
+          retry gh release edit current --repo "$RELEASES_REPO" --draft=false --latest
+          PUB="$(gh api "repos/$RELEASES_REPO/releases/tags/current" --jq .published_at)"
+          if [ $(( $(date +%s) - $(date -d "$PUB" +%s) )) -gt 600 ]; then
+            # Re-publishing did not refresh the date. Fall back to recreating the release and re-uploading the verified files.
+            echo "::notice::published_at is still $PUB; recreating the release to refresh its date."
+            gh release delete current --repo "$RELEASES_REPO" --yes
+            retry gh release create current --repo "$RELEASES_REPO" --target "$DIST_BRANCH" --latest --title "Avoenix v$VERSION" --notes-file dl/notes.md
+            retry gh release upload current "$APK" "dl/$APK_NAME.sha256" --repo "$RELEASES_REPO" --clobber
+            PUB="$(gh api "repos/$RELEASES_REPO/releases/tags/current" --jq .published_at)"
+          fi
+          echo "Public release date is now $PUB"
+
+          # 6) Last check from the outside, the way a phone would see it: the link in the manifest must answer with the file.
+          URL="$(jq -r .url dl/version.json)"
+          CODE="$(curl -sSL -o /dev/null -w '%{http_code}' -I "$URL")"
+          [ "$CODE" = "200" ] || { echo "::error::The public download link answered HTTP $CODE: $URL"; exit 1; }
+          COUNT="$(gh api "repos/$RELEASES_REPO/releases/tags/current" --jq '[.assets[] | select(.name | endswith(".apk"))] | length')"
+          [ "$COUNT" = "1" ] || { echo "::error::The rolling release holds $COUNT APK files, expected exactly 1"; exit 1; }
+
+          {
+            echo "### Published to the public distribution repository"
+            echo "- Version **v$VERSION** (code $(jq -r .versionCode dl/version.json)), \`$APK_NAME\`, $(jq -r .size dl/version.json) bytes"
+            echo "- SHA-256 \`$GOT_SHA\`, matches the verified source release"
+            echo "- Download: $URL"
+            echo "- Manifest: https://raw.githubusercontent.com/$RELEASES_REPO/$DIST_BRANCH/version.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Published $TAG as $APK_NAME to $RELEASES_REPO (current)"

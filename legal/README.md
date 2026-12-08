@@ -69,6 +69,16 @@ node site/build.mjs --strict   # same, but fails on any problem (use before a re
 
 Open `dist/index.html` through any static server (for example `npm run dev`) to preview. It catches a missing field, a broken `/link`, an unknown `{{placeholder}}` and a duplicate document. The app's unit test (`LegalDocsTest`) runs the same kinds of checks in Gradle.
 
+## Design tokens
+
+All colours, type sizes, spacing, radii and shadows are CSS variables at the top of `site/style.css`; `site/admin.css` reuses them. Rules to keep when editing:
+
+- Every colour role has its own value in each theme (no two tokens share a hex). Add a new role instead of borrowing one.
+- Surfaces step up in tone: `--bg` (page), `--surface` (panels), `--surface-2` (anything inside a panel, fields, quiet buttons), `--surface-3` (dialogs, menus). Put nested things one step above what they sit on.
+- Borders are for meaning only: focus, error, selection, and hairline dividers (`--line`). Form-field edges use `--outline`.
+- No gradients, glows or blur. Hover and pressed states are a tint of the text colour over the surface.
+- Light values are repeated twice (`prefers-color-scheme` block and `[data-theme="light"]`). Change both.
+
 ## Put it online (Vercel), once
 
 1. Vercel, Add New Project, import this repository.

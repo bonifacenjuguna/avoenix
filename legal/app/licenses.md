@@ -3,8 +3,8 @@ title: Open-source licenses
 summary: The open-source and third-party components inside Avoenix, with their licences.
 group: Open-source licenses
 order: 1
-version: 1.0
-updated: 2026-11-30
+version: 1.1
+updated: 2026-12-08
 ---
 # Open-source licenses
 
@@ -23,9 +23,12 @@ Avoenix is built on the work of others. Thank you. These are the components it d
 | Google Identity `googleid` | 1.1.1 | Apache 2.0 |
 | kotlinx.coroutines (Android) | 1.8.1 | Apache 2.0 |
 | Kotlin standard library | with the Kotlin compiler | Apache 2.0 |
+| Poppins Medium, the lettering of screen titles | Poppins Project Authors | SIL Open Font License 1.1 |
 | Google Play services (through the Credentials library) | provided by Google Play | Google's own terms (not open source) |
 
 Read the full text of the [Apache License 2.0](/license-apache-2-0).
+
+Poppins is copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins). It is licensed under the SIL Open Font License 1.1, which allows it to be bundled in apps. Its licence text is at https://openfontlicense.org.
 
 ## Used only to build and test, not in the app
 

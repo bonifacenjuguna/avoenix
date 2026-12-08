@@ -56,7 +56,7 @@ object AaiService {
             workflows = flows,
             schedules = ScheduleRepo.schedules.value,
             rules = rules,
-            flowRuns = Core.runs.value,
+            flowRuns = Core.runs.value.filter { !it.debug },
             scheduleRuns = ScheduleRepo.runs.value,
             triggerRecords = NotifRepo.records.value,
             activity = Core.activity.value,

@@ -264,11 +264,13 @@ test('distribution README includes current APK metadata and links release notes'
     url: 'https://github.com/bonifacenjuguna/Avoenix-Releases/releases/download/current/Avoenix_v0.0.3.apk',
     signingCertSha1: 'AA:BB',
     signingCertSha256: 'CC:DD',
-    permissions: ['android.permission.INTERNET']
+    permissions: ['android.permission.INTERNET'],
+    summary: 'A lock for the app.',
+    publishedAt: '2026-12-05T21:52:48Z'
   };
   const manifestPath = join(dir, 'version.json'), outputPath = join(dir, 'README.md');
   writeFileSync(manifestPath, JSON.stringify(manifest));
-  const run = spawnSync(process.execPath, [join(HERE, 'distribution.mjs'), '--manifest', manifestPath, '--output', outputPath], { encoding: 'utf8' });
+  const run = spawnSync(process.execPath, [join(HERE, 'distribution.mjs'), '--manifest', manifestPath, '--output', outputPath, '--kotlin', '2.1.0', '--gradle', '8.9'], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
   const readme = readFileSync(outputPath, 'utf8');
   assert.ok(readme.includes('Latest stable release'));
@@ -289,4 +291,8 @@ test('distribution README includes current APK metadata and links release notes'
   assert.ok(readme.includes('grouped by capability') && readme.includes('Connectivity (1)'));
   assert.ok(readme.includes('SHA-1    AA:BB') && readme.includes('SHA-256  CC:DD'));
   assert.doesNotMatch(readme, /A release-specific change/);
+  assert.ok(readme.includes('badge/Kotlin-2.1.0-') && readme.includes('badge/Gradle-8.9-'));
+  assert.ok(readme.includes('> A lock for the app.'));
+  assert.ok(readme.includes('2026-12-05 21:52 UTC'));
+  assert.ok(readme.includes('Need an older version?') && readme.includes('mailto:'));
 });

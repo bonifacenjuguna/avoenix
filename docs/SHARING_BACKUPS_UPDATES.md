@@ -35,11 +35,11 @@ Settings → *Automatic backups*. Daily, weekly or every 30 days; the newest 3, 
 
 Settings → *Check for updates*. **Only when you tap**; there is no background polling, and nothing is sent except two ordinary HTTPS requests to this project's GitHub page.
 
-1. `releases/latest.json` is fetched (up to 64 KB) and parsed strictly: package `com.avoenix.app`, a version like `1.2.3`, a 64-character SHA-256 and a link that starts with
-   `https://github.com/bonifacenjuguna/Avoenix/releases/download/` and ends in `.apk`. Anything else is ignored.
+1. `version.json` is fetched from the public distribution repository (`Avoenix-Releases`, up to 64 KB) and parsed strictly: package `com.avoenix.app`, a version like `1.2.3`, a 64-character SHA-256 and a link that starts with
+   `https://github.com/bonifacenjuguna/Avoenix-Releases/releases/download/current/` followed by one `.apk` file name. Anything else is ignored. (How the file gets there: RELEASE_DISTRIBUTION.md.)
 2. If the version is newer than the installed one, **Download and verify** downloads the APK into the app's cache (at most 200 MB) while computing its SHA-256.
 3. The download is thrown away unless: the SHA-256 equals the published one, the size matches, the file is the Avoenix package at the listed version, and it is signed with the **same certificate as the installed app**
-   (and the certificate named in `latest.json`, when it names one).
+   (and the certificate named in `version.json`, when it names one).
 4. Only then is **Install** offered, which hands the file to the system installer; Android asks you to confirm, as for any install. The first time, Android also asks you to allow Avoenix to install apps
    (`REQUEST_INSTALL_PACKAGES`). Your flows and settings are kept.
 

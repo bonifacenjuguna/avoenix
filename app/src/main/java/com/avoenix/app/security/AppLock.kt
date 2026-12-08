@@ -133,11 +133,13 @@ object StepUp {
     const val LIBRARY = "library"
     const val ACCOUNT = "account"
     const val SHARE = "share"
+    const val VARIABLES = "variables"
 
     val ALL = listOf(
         RESTORE to "Restoring a backup",
         EXPORT to "Making or sharing a backup",
         SHARE to "Sharing a flow",
+        VARIABLES to "Showing or changing a hidden variable",
         ENGINE to "Turning on the Accessibility Engine",
         LIBRARY to "Opening the Library of captures",
         ACCOUNT to "Signing out or removing your record"

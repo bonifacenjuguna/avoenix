@@ -326,7 +326,7 @@ private fun SignedOutHero(returning: Boolean) {
     )
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(230.dp), Alignment.Center) {
-            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(cs.primary.copy(alpha = 0.32f), Color.Transparent)), CircleShape))
+            Box(Modifier.size(196.dp).background(cs.primaryContainer, CircleShape))
             Image(
                 painterResource(R.drawable.avo_mascot), null,
                 Modifier.height(168.dp).aspectRatio(425f / 560f).graphicsLayer { translationY = -8.dp.toPx() * bob }
@@ -346,26 +346,12 @@ private fun SignedOutHero(returning: Boolean) {
 
 @Composable
 private fun PerkRow() {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Perk(Icons.Outlined.PhoneAndroid, "On this phone", "Flows and files never leave it", Modifier.weight(1f))
-        Perk(Icons.Outlined.Lock, "Optional", "Nothing is locked behind it", Modifier.weight(1f))
-        Perk(Icons.Outlined.Bolt, "One tap", "Sign in with Google", Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun Perk(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, modifier: Modifier = Modifier) {
-    val cs = MaterialTheme.colorScheme
-    Surface(modifier, shape = MaterialTheme.shapes.large, color = cs.surfaceContainerLow, border = BorderStroke(1.dp, cs.outline)) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(40.dp).background(cs.primary.copy(alpha = 0.14f), CircleShape), Alignment.Center) {
-                Icon(icon, null, Modifier.size(22.dp), tint = cs.primary)
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(title, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, maxLines = 1)
-            Spacer(Modifier.height(2.dp))
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, textAlign = TextAlign.Center, minLines = 2, maxLines = 2)
-        }
+    Group {
+        ListRow("On this phone", "Flows and files never leave it", Icons.Outlined.PhoneAndroid)
+        RowDivider()
+        ListRow("Optional", "Nothing is locked behind it", Icons.Outlined.Lock)
+        RowDivider()
+        ListRow("One tap", "Sign in with Google", Icons.Outlined.Bolt)
     }
 }
 
@@ -380,15 +366,14 @@ private fun ProfileHero(me: LocalAccount, uploading: Boolean, onEditPicture: () 
     val shape = RoundedCornerShape(28.dp)
     Box(
         Modifier.fillMaxWidth().clip(shape)
-            .background(Brush.verticalGradient(listOf(cs.primary.copy(alpha = 0.30f), cs.surfaceContainerLow, cs.surfaceContainerLow)))
-            .border(1.dp, cs.outline, shape)
+            .background(cs.surfaceContainer)
     ) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
-                Modifier.size(122.dp).border(3.dp, Brush.sweepGradient(listOf(cs.primary, cs.primary.copy(alpha = 0.25f), cs.primary)), CircleShape).padding(7.dp),
+                Modifier.size(122.dp).border(2.dp, cs.primary, CircleShape).padding(7.dp),
                 Alignment.Center
             ) {
                 Avatar(me.avatar, 106.dp, pictureUrl = me.pictureUrl, refreshKey = me.updatedAt)
@@ -518,8 +503,8 @@ private fun StatTile(
             if (onClick != null) Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
         }
     }
-    if (onClick != null) Surface(onClick, modifier, shape = MaterialTheme.shapes.large, color = cs.surfaceContainerLow, border = BorderStroke(1.dp, cs.outline)) { content() }
-    else Surface(modifier, shape = MaterialTheme.shapes.large, color = cs.surfaceContainerLow, border = BorderStroke(1.dp, cs.outline)) { content() }
+    if (onClick != null) Surface(onClick, modifier, shape = MaterialTheme.shapes.medium, color = cs.surfaceContainer) { content() }
+    else Surface(modifier, shape = MaterialTheme.shapes.medium, color = cs.surfaceContainer) { content() }
 }
 
 /** Google's own button look: light in light mode, dark in dark mode, official logo, "Continue with Google". */

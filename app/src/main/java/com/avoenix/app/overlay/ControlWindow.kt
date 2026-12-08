@@ -629,30 +629,24 @@ class ControlWindow(
         dragging = true
         carryLong = long
         hideFan()
+        // The open window keeps its shape while it is moved. It becomes an orb only when the person minimises it.
         carryFromPanel = mode == WindowMode.EXPANDED
-        carryPanelLocked = carryFromPanel && store.orbLocked
+        carryPanelLocked = false
         carryMagnet = false
         carrySide = if (prm.x + prm.width / 2 > area.safe().centerX()) 1 else 0
-        if (carryFromPanel && !carryPanelLocked) {
-            // The panel shrinks into the orb under the finger while it is carried.
-            mode = WindowMode.MINIMISED
-            shapeKey = -1
-            render()
-            val p2 = params ?: return
-            carryDx = p2.width / 2f; carryDy = p2.height / 2f
-        } else {
-            if (!carryPanelLocked && mode == WindowMode.COMPACT) { mode = WindowMode.MINIMISED; shapeKey = -1; render() }
-            val p2 = params ?: return
-            carryDx = rawX - p2.x; carryDy = rawY - p2.y
-        }
+        if (mode == WindowMode.COMPACT) { mode = WindowMode.MINIMISED; shapeKey = -1; render() }
+        val p2 = params ?: return
+        carryDx = rawX - p2.x; carryDy = rawY - p2.y
         if (long) root?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        if (!carryPanelLocked) liftVisual(true)
+        liftVisual(true)
     }
 
+    /** The highlight while something is held: the orb swells a little, a window swells less so it stays on screen. */
     private fun liftVisual(on: Boolean) {
         val c = card ?: return
         c.animate().cancel()
-        if (on) c.animate().scaleX(1.1f).scaleY(1.1f).translationZ(kit.dpf(5f)).setDuration(animMs(ctx, 120)).start()
+        val up = if (mode == WindowMode.EXPANDED) 1.035f else 1.1f
+        if (on) c.animate().scaleX(up).scaleY(up).translationZ(kit.dpf(if (mode == WindowMode.EXPANDED) 10f else 5f)).setDuration(animMs(ctx, 120)).start()
         else c.animate().scaleX(1f).scaleY(1f).translationZ(0f).setDuration(animMs(ctx, 140)).start()
     }
 
@@ -666,30 +660,6 @@ class ControlWindow(
     private fun carryMove(rawX: Float, rawY: Float) {
         val prm = params ?: return
         val s = area.safe()
-        if (carryFromPanel && !carryPanelLocked) {
-            val (edge, dist) = nearestEdge(rawX, rawY, s)
-            if (!carryMagnet && dist < kit.dpf(36f)) {
-                carryMagnet = true; carryEdge = edge
-                mode = WindowMode.EXPANDED; shapeKey = -1; render(); liftVisual(true)
-            } else if (carryMagnet && dist > kit.dpf(72f)) {
-                carryMagnet = false
-                mode = WindowMode.MINIMISED; shapeKey = -1; render(); liftVisual(true)
-            }
-            val p = params ?: return
-            if (carryMagnet) {
-                val rg = range()
-                val hc = kit.dp(26)
-                when (carryEdge) {
-                    0 -> { p.x = rg.minX; p.y = Geo.clamp((rawY - pad - hc).toInt(), rg.minY, rg.maxY) }
-                    1 -> { p.x = rg.maxX; p.y = Geo.clamp((rawY - pad - hc).toInt(), rg.minY, rg.maxY) }
-                    2 -> { p.y = rg.minY; p.x = Geo.clamp((rawX - p.width / 2f).toInt(), rg.minX, rg.maxX) }
-                    else -> { p.y = rg.maxY; p.x = Geo.clamp((rawX - p.width / 2f).toInt(), rg.minX, rg.maxX) }
-                }
-                applyLayout()
-                card?.let { applyShape(it) }
-                return
-            }
-        }
         val p = params ?: return
         val rg = range()
         var nx = Geo.clamp((rawX - carryDx).toInt(), rg.minX, rg.maxX)
@@ -711,36 +681,11 @@ class ControlWindow(
         var vx = 0f; var vy = 0f
         if (t != null) { t.computeCurrentVelocity(1000); vx = t.xVelocity; vy = t.yVelocity }
         val fast = hypot(vx, vy) > flingSpeed()
-        if (carryPanelLocked) {
+        if (carryFromPanel) {
+            // the window stays a window, exactly where it was dropped
             store.windowMode = WindowMode.EXPANDED
+            liftVisual(false)
             savePosition(); card?.let { applyShape(it) }
-        } else if (carryFromPanel) {
-            val hc = kit.dp(26)
-            when {
-                carryMagnet -> {
-                    mode = WindowMode.EXPANDED
-                    store.windowMode = WindowMode.EXPANDED
-                    savePosition(); card?.let { applyShape(it) }; liftVisual(false)
-                }
-                fast && !cancelled -> {          // flicked away: stay minimised as an orb
-                    store.windowMode = WindowMode.MINIMISED
-                    liftVisual(false)
-                    snapOrb(vx, vy)
-                }
-                else -> {                        // dropped in open space: the window comes back where it was dropped
-                    mode = WindowMode.EXPANDED; shapeKey = -1
-                    store.windowMode = WindowMode.EXPANDED
-                    render()
-                    val p = params
-                    if (p != null) {
-                        val rg = range()
-                        p.x = Geo.clamp((rawX - p.width / 2f).toInt(), rg.minX, rg.maxX)
-                        p.y = Geo.clamp((rawY - pad - hc).toInt(), rg.minY, rg.maxY)
-                        if (store.orbLocked) p.x = if (p.x - rg.minX < rg.maxX - p.x) rg.minX else rg.maxX
-                        applyLayout(); savePosition(); card?.let { applyShape(it) }
-                    }
-                }
-            }
         } else {
             store.windowMode = WindowMode.MINIMISED
             liftVisual(false)
@@ -916,9 +861,26 @@ class ControlWindow(
                 "app" -> Tool(id, "Open Avoenix", R.drawable.ic_app, true, null, false, false, 2)
                 "close" -> Tool(id, "Turn off overlay", R.drawable.ic_power, true, null, false, false, 2)
                 "lock" -> Tool(id, "Lock overlay", R.drawable.ic_lock, true, null, false, false, 2)
+                "theme" -> Tool(id, "Switch theme", R.drawable.ic_sun, true, null, false, false, 2)
+                "stopflow" -> Tool(id, "Stop running flow", R.drawable.ic_stop, Core.activeWorkflowId.value != null, "No flow is running", false, true, 2)
+                "snap" -> Tool(id, if (s.edgeSnap) "Edge snap: on" else "Edge snap: off", R.drawable.ic_dock, true, null, s.edgeSnap, false, 2)
                 else -> null
             }
         }
+    }
+
+    /** The sun: Light, then Dark, then AMOLED Black, then Light again. The ring stays open and everything restyles in place. */
+    private fun cycleTheme() {
+        val next = when {
+            !kit.p.dark -> OverlayThemeMode.DARK
+            kit.p === Tokens.DARK -> OverlayThemeMode.AMOLED
+            else -> OverlayThemeMode.LIGHT
+        }
+        store.overlayTheme = next
+        kit = Kit(ctx, palette())
+        shapeKey = -1
+        render()
+        host.onTool("theme")      // the status pill follows
     }
 
     private fun collapseAfter() { if (store.collapseAfterAction) setMode(WindowMode.MINIMISED) }
@@ -931,6 +893,9 @@ class ControlWindow(
                 "app" -> { host.onOpenApp(null); collapseAfter() }
                 "lock" -> { host.onTool("lock") }
                 "close" -> { host.onTool("close") }
+                "theme" -> cycleTheme()
+                "stopflow" -> { host.onEmergencyStop(); collapseAfter() }
+                "snap" -> { store.edgeSnap = !store.edgeSnap; host.toast(if (store.edgeSnap) "Edge snap on" else "Edge snap off"); shapeKey = -1; render() }
                 else -> { host.onTool(t.id); collapseAfter() }
             }
         }
@@ -960,7 +925,12 @@ class ControlWindow(
         val c = FrameLayout(ctx)
         val open = mode == WindowMode.COMPACT
         val iconDp = (if (open) 20 else store.iconSizeDp.coerceIn(18, 30)).coerceAtMost((orbPx() / kit.dpf(1f) * 0.58f).toInt().coerceAtLeast(12))
-        c.addView(kit.icon(if (open) R.drawable.ic_close else R.drawable.ic_logo, p.text, iconDp))
+        // Light: the full-colour logo. Dark and AMOLED Black: black and white (a white logo on the dark orb).
+        c.addView(when {
+            open -> kit.icon(R.drawable.ic_close, p.text, iconDp)
+            !p.dark -> kit.image(R.drawable.ic_logo_color_light, iconDp)
+            else -> kit.icon(R.drawable.ic_logo, Color.WHITE, iconDp)
+        })
         if (locked) {
             c.addView(kit.icon(R.drawable.ic_lock, p.muted, 12).apply {
                 layoutParams = FrameLayout.LayoutParams(kit.dp(12), kit.dp(12), Gravity.BOTTOM or Gravity.END).apply { rightMargin = kit.dp(7); bottomMargin = kit.dp(7) }

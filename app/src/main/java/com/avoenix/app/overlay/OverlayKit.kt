@@ -49,6 +49,13 @@ class Kit(val ctx: Context, val p: Tokens.Set) {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
+    /** A full-colour image, drawn as it is (no tint). */
+    fun image(res: Int, sizeDp: Int = 22): ImageView = ImageView(ctx).apply {
+        setImageResource(res)
+        layoutParams = FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp), Gravity.CENTER)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
     fun shape(fill: Int, radii: FloatArray, stroke: Int = Color.TRANSPARENT, strokeDp: Float = 0f) = GradientDrawable().apply {
         setColor(fill); cornerRadii = radii
         if (strokeDp > 0f) setStroke(maxOf(1, dpf(strokeDp).toInt()), stroke)

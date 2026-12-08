@@ -42,7 +42,9 @@ object Core {
             updateSystemDark(context)
             theme.value = store.themeMode
             overlayLocked.value = store.overlayLocked
+            appOn.value = store.appOn
             _workflows.value = store.loadWorkflows()
+            com.avoenix.app.vars.VarRepo.load(store.variablesJson, _workflows.value)
             _runs.value = RunLog.parse(store.runHistoryJson)
             Haptics.start(context.applicationContext)
             AppLog.install(context.applicationContext)
@@ -57,6 +59,8 @@ object Core {
     fun setTheme(mode: ThemeMode) { store.themeMode = mode; theme.value = mode }
 
     // ----- running states (what is actually active right now) -----
+    /** The master switch (see Store.appOn). */
+    val appOn = MutableStateFlow(true)
     val overlayRunning = MutableStateFlow(false)
     val observing = MutableStateFlow(false)
     val observationPaused = MutableStateFlow(false)
@@ -67,6 +71,9 @@ object Core {
     /** Node being executed right now and the result of nodes already run (1 ok, 2 failed, 3 skipped). */
     val activeNodeId = MutableStateFlow<String?>(null)
     val nodeStates = MutableStateFlow<Map<String, Int>>(emptyMap())
+    /** The variables of the flow that is running right now, as it changes them. Memory only; hidden values are marked so screens can mask them. */
+    data class LiveVar(val name: String, val value: String, val masked: Boolean, val saved: Boolean)
+    val liveRunVars = MutableStateFlow<List<LiveVar>>(emptyList())
     val accessibilityConnected = MutableStateFlow(false)
     val projectionReady = MutableStateFlow(false)
     val foregroundPackage = MutableStateFlow("")
@@ -119,7 +126,10 @@ object Core {
 
     // ----- workflows -----
     /** Re-reads flows from storage, after a restore changed them behind the app's back. */
-    fun reloadWorkflows() { _workflows.value = store.loadWorkflows() }
+    fun reloadWorkflows() {
+        _workflows.value = store.loadWorkflows()
+        com.avoenix.app.vars.VarRepo.load(store.variablesJson, _workflows.value)
+    }
 
     fun saveWorkflow(w: Workflow) {
         val list = _workflows.value.toMutableList()
@@ -140,6 +150,7 @@ object Core {
         _workflows.value = list
         store.saveWorkflows(list)
         if (prev == null || prev.favorite != stamped.favorite || prev.name != stamped.name) refreshShortcuts()
+        if (prev == null || prev.vars != stamped.vars) com.avoenix.app.vars.VarRepo.onFlowSaved(stamped)
     }
 
     private fun refreshShortcuts() { appContext?.let { runCatching { com.avoenix.app.widget.FlowShortcuts.refresh(it) } } }
@@ -174,6 +185,7 @@ object Core {
         _workflows.value = _workflows.value.filterNot { it.id == id }
         store.saveWorkflows(_workflows.value)
         runCatching { store.flowHistoryJson = FlowHistory.toJson(FlowHistory.remove(FlowHistory.parse(store.flowHistoryJson), id)) }
+        com.avoenix.app.vars.VarRepo.onFlowDeleted(id)
         refreshShortcuts()
     }
 

@@ -42,6 +42,11 @@ class Store(context: Context) {
 
     init {
         Vault.init(context.applicationContext)
+        // v0.0.4: people who already chose their tools get the new sun (theme) button once; the other new tools stay off until switched on
+        if (!p.getBoolean("ov_sun_added", false)) {
+            p.getString("ov_tools2", null)?.let { saved -> if ("theme" !in saved.split(",")) p.edit().putString("ov_tools2", "$saved,theme").apply() }
+            p.edit().putBoolean("ov_sun_added", true).apply()
+        }
         if (encryptAtRest) migrateToEncrypted()
     }
 
@@ -90,7 +95,13 @@ class Store(context: Context) {
         set(v) = p.edit().putString("theme", v.name).apply()
 
     // ---- engine switches ----
-    fun engineEnabled(e: Engine, default: Boolean = false) = p.getBoolean("engine_${e.name}", default)
+    /** Master switch. On by default. While it is off every engine reads as off, so nothing runs; the choices below are kept. */
+    var appOn: Boolean
+        get() = p.getBoolean("app_on", true)
+        set(v) = p.edit().putBoolean("app_on", v).apply()
+    fun engineEnabled(e: Engine, default: Boolean = false) = appOn && p.getBoolean("engine_${e.name}", default)
+    /** What the person chose for [e], whether or not the master switch is on. */
+    fun engineSaved(e: Engine, default: Boolean = false) = p.getBoolean("engine_${e.name}", default)
     fun setEngineEnabled(e: Engine, v: Boolean) = p.edit().putBoolean("engine_${e.name}", v).apply()
 
     // ---- overlay: control window ----
@@ -137,6 +148,9 @@ class Store(context: Context) {
     /** When on, the orb goes back to [orbStart] every time the overlay starts instead of where it was left. */
     var orbAlwaysStartHere: Boolean
         get() = p.getBoolean("ov_orb_always", false); set(v) = p.edit().putBoolean("ov_orb_always", v).apply()
+    /** The notification card: false is the slim one with no arrow, true adds a large expanded card with more actions. */
+    var overlayCardLarge: Boolean
+        get() = p.getBoolean("ov_card_large", false); set(v) = p.edit().putBoolean("ov_card_large", v).apply()
     fun applyOrbStart() { anchorFx = orbStart.fx; anchorFy = orbStart.fy }
     var fanSpeed: FanSpeed
         get() = runCatching { FanSpeed.valueOf(p.getString("ov_fan_speed", FanSpeed.FAST.name)!!) }.getOrDefault(FanSpeed.FAST)
@@ -336,6 +350,27 @@ class Store(context: Context) {
     var runHistoryJson: String
         get() = secureGet("run_history", "[]"); set(v) = securePut("run_history", v)
 
+    // ---- Variable Manager (v0.0.4): global variables and the saved values of local ones, kept encrypted ----
+    var variablesJson: String
+        get() = secureGet("variables", "{}"); set(v) = securePut("variables", v)
+
+    // ---- Flow Debugger (v0.0.4) ----
+    // Breakpoints and replay recordings are kept encrypted. Recordings never hold text read from the screen (see debug/Replay.kt).
+    var debugBreakpointsJson: String
+        get() = secureGet("debug_breakpoints", "{}"); set(v) = securePut("debug_breakpoints", v)
+    var debugReplaysJson: String
+        get() = secureGet("debug_replays", "{}"); set(v) = securePut("debug_replays", v)
+    /** Stop before a step whose words look risky (pay, delete, send...) when debugging on the device. On by default. */
+    var debugPauseRisky: Boolean
+        get() = p.getBoolean("dbg_risky", true); set(v) = p.edit().putBoolean("dbg_risky", v).apply()
+    /** A stopped session nobody touches ends itself after this many minutes, so it never holds the engine for ever. */
+    var debugIdleMinutes: Int
+        get() = p.getInt("dbg_idle", 5).coerceIn(1, 30); set(v) = p.edit().putInt("dbg_idle", v.coerceIn(1, 30)).apply()
+    var debugKeepReplay: Boolean
+        get() = p.getBoolean("dbg_replay", true); set(v) = p.edit().putBoolean("dbg_replay", v).apply()
+    var debugStartPaused: Boolean
+        get() = p.getBoolean("dbg_start_paused", true); set(v) = p.edit().putBoolean("dbg_start_paused", v).apply()
+
     // ---- automatic backups ----
     var autoBackupOn: Boolean
         get() = p.getBoolean("ab_on", false); set(v) = p.edit().putBoolean("ab_on", v).apply()
@@ -377,10 +412,10 @@ class Store(context: Context) {
 
     companion object {
         /** Settings whose value is kept encrypted at rest. */
-        val SECURE_KEYS = listOf("workflows", "schedules", "schedule_runs", "notif_rules", "notif_records", "flow_history", "run_history")
+        val SECURE_KEYS = listOf("workflows", "schedules", "schedule_runs", "notif_rules", "notif_records", "flow_history", "run_history", "debug_breakpoints", "debug_replays", "variables")
 
-        val ALL_TOOLS = listOf("screenshot", "record", "observe", "inspector", "flows", "app", "close", "lock")
+        val ALL_TOOLS = listOf("screenshot", "record", "observe", "inspector", "flows", "app", "close", "lock", "theme", "stopflow", "snap")
         /** Lock stays off by default so adding "close" does not make the ring any bigger. Both can be switched on in Overlay Studio. */
-        val DEFAULT_TOOLS = ALL_TOOLS - "lock"
+        val DEFAULT_TOOLS = ALL_TOOLS - setOf("lock", "stopflow", "snap")   // the sun (theme) is on; the newer extras start off
     }
 }

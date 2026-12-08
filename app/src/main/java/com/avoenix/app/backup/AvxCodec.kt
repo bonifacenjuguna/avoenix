@@ -19,14 +19,16 @@ import java.util.zip.ZipOutputStream
  */
 object AvxCodec {
     const val FORMAT = "avoenix-backup"
-    const val FORMAT_VERSION = 1
+    const val FORMAT_VERSION = 2
+    /** Files without variables are still written as version 1, so older versions of the app can open them. */
+    private const val VARIABLES_ENTRY = "variables/variables.json"
     const val MAX_FILE_BYTES = 32L * 1024 * 1024         // the whole .avx file
     const val MAX_ENTRY_BYTES = 8L * 1024 * 1024         // one file inside it
     const val MAX_TOTAL_BYTES = 32L * 1024 * 1024        // everything once unpacked
     const val MAX_ENTRIES = 2000
     const val MAX_FLOWS = 1000
 
-    private val ENTRY_NAME = Regex("^(manifest\\.json|settings/settings\\.json|workflows/[0-9]{3,5}\\.json|signature\\.json)$")
+    private val ENTRY_NAME = Regex("^(manifest\\.json|settings/settings\\.json|variables/variables\\.json|workflows/[0-9]{3,5}\\.json|signature\\.json)$")
     private val HEX64 = Regex("^[0-9a-f]{64}$")
 
     fun sha256(bytes: ByteArray): String =
@@ -40,16 +42,18 @@ object AvxCodec {
     fun build(content: BackupContent, appVersion: String, now: Long, signer: Signer? = null): ByteArray {
         val files = LinkedHashMap<String, ByteArray>()
         content.flows.forEachIndexed { i, json -> files["workflows/%03d.json".format(i + 1)] = json.toByteArray(Charsets.UTF_8) }
+        content.variables?.let { files[VARIABLES_ENTRY] = it.toByteArray(Charsets.UTF_8) }
         if (content.settings.isNotEmpty()) files["settings/settings.json"] = SettingsSchema.toJson(content.settings).toByteArray(Charsets.UTF_8)
 
         val categories = LinkedHashSet<BackupCategory>()
         if (content.flows.isNotEmpty()) categories += BackupCategory.FLOWS
+        if (content.variables != null) categories += BackupCategory.VARIABLES
         content.settings.keys.mapNotNull { SettingsSchema.categoryOf(it) }.forEach { categories += it }
 
         val fileInfo = JSONObject()
         files.forEach { (name, data) -> fileInfo.put(name, JSONObject().put("size", data.size).put("sha256", sha256(data))) }
         val manifest = JSONObject()
-            .put("format", FORMAT).put("formatVersion", FORMAT_VERSION)
+            .put("format", FORMAT).put("formatVersion", if (content.variables != null) 2 else 1)
             .put("app", JSONObject().put("name", "Avoenix").put("version", appVersion))
             .put("createdAt", now)
             .put("createdAtIso", java.time.Instant.ofEpochMilli(now).toString())
@@ -116,8 +120,11 @@ object AvxCodec {
             val p = try { SettingsSchema.fromJson(String(it, Charsets.UTF_8)) } catch (e: Exception) { throw BackupException(BackupException.Code.INVALID, "The settings in this backup are not valid.") }
             settings = p.values; warnings = p.warnings
         }
+        val variables = entries[VARIABLES_ENTRY]?.let {
+            com.avoenix.app.vars.VarTransfer.parse(String(it, Charsets.UTF_8)) ?: throw BackupException(BackupException.Code.INVALID, "The variables in this backup are not valid.")
+        }
         val signature = entries[FlowSignature.ENTRY]?.let { FlowSignature.verify(it, manifestBytes) }
-        return ParsedBackup(manifest, flows, settings, warnings, signature)
+        return ParsedBackup(manifest, flows, settings, warnings, signature, variables)
     }
 
     /** Streams the ZIP with hard limits. Names are checked against a fixed list of shapes before anything is kept. */
