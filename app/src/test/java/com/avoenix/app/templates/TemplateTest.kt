@@ -122,6 +122,15 @@ class TemplateTest {
         assertEquals(list.map { it.slots }, back.map { it.slots })
     }
 
+    @Test fun `several templates in one file each keep their own id`() {
+        val a = BuiltInTemplates.byId("builtin.launch-shot")!!.copy(id = "mine.aaa", source = TemplateSource.MINE)
+        val b = BuiltInTemplates.byId("builtin.charge-note")!!.copy(id = "mine.bbb", source = TemplateSource.MINE)
+        val bytes = AvxCodec.build(BackupContent(BackupKind.FLOWS, listOf(a, b).map { it.toJson().toString() }, emptyMap()), "0.0.4", 1_700_000_000_000)
+        val parsed = AvxCodec.read(bytes)
+        assertEquals(listOf("mine.aaa", "mine.bbb"), parsed.flows.map { it.id })
+        assertEquals(listOf("mine.aaa", "mine.bbb"), parsed.flows.map { JSONObject(it.json).toTemplate(TemplateSource.MINE, "x").id })
+    }
+
     @Test fun `making a template from a flow turns the app into a blank`() {
         val w = Workflow("w1", "Mine", targetPackage = "com.a.b", steps = listOf(Step(ActionType.LAUNCH_APP, "com.a.b"), Step(ActionType.CLICK, "Go")), favorite = true, guarded = true, folder = "F")
         val t = TemplateTools.fromFlow(w, "Mine", "A tagline", TemplateCategory.ROUTINE, "Ada", blankOutApp = true)

@@ -117,6 +117,11 @@ jobs:
           git add README.md releases legal/release.json
           if git diff --cached --quiet; then echo "Nothing to commit: files were already up to date."; exit 0; fi
           git commit -m "chore(release): record $TAG ($APK_NAME): checksum, size and README"
+          # Some tracked files (e.g. gradlew.bat, via the *.bat eol=crlf rule in .gitattributes) show as "modified" on the runner
+          # because of line-ending normalisation. That blocks `git pull --rebase`, and stash cannot clear it. Ignore them here;
+          # they are not part of the release commit.
+          echo "---- unrelated modified files (ignored for the rebase) ----"; git status --short
+          git diff --name-only -z | xargs -0 -r git update-index --assume-unchanged
           for i in 1 2 3; do
             git pull --rebase origin "$BRANCH" && git push origin "HEAD:$BRANCH" && exit 0
             echo "push failed, retrying ($i)"; sleep 5
@@ -202,6 +207,25 @@ jobs:
           jq -r --arg a "$APK_NAME" --arg c "$APK_NAME.sha256" \
             '.assets[] | select(((.name | endswith(".apk")) and .name != $a) or ((.name | endswith(".apk.sha256")) and .name != $c)) | .id' <<<"$RELEASE" |
           while read -r id; do [ -z "$id" ] || gh api --method DELETE "repos/$RELEASES_REPO/releases/assets/$id" >/dev/null; done
+
+          # 5b) Make the public release look as new as it is. The rolling release is created once and only edited afterwards, so GitHub keeps
+          #     showing the day it was first created, and its tag still points at an old commit. Move the tag to the commit that now holds this
+          #     version's manifest and README, then re-publish the release so its date is today. Assets and the download link stay the same.
+          HEAD_SHA="$(gh api "repos/$RELEASES_REPO/commits/$DIST_BRANCH" --jq .sha)"
+          gh api --method PATCH "repos/$RELEASES_REPO/git/refs/tags/current" -f sha="$HEAD_SHA" -F force=true >/dev/null \
+            || echo "::warning::Could not move the 'current' tag to $HEAD_SHA"
+          retry gh release edit current --repo "$RELEASES_REPO" --draft=true
+          retry gh release edit current --repo "$RELEASES_REPO" --draft=false --latest
+          PUB="$(gh api "repos/$RELEASES_REPO/releases/tags/current" --jq .published_at)"
+          if [ $(( $(date +%s) - $(date -d "$PUB" +%s) )) -gt 600 ]; then
+            # Re-publishing did not refresh the date. Fall back to recreating the release and re-uploading the verified files.
+            echo "::notice::published_at is still $PUB; recreating the release to refresh its date."
+            gh release delete current --repo "$RELEASES_REPO" --yes
+            retry gh release create current --repo "$RELEASES_REPO" --target "$DIST_BRANCH" --latest --title "Avoenix v$VERSION" --notes-file dl/notes.md
+            retry gh release upload current "$APK" "dl/$APK_NAME.sha256" --repo "$RELEASES_REPO" --clobber
+            PUB="$(gh api "repos/$RELEASES_REPO/releases/tags/current" --jq .published_at)"
+          fi
+          echo "Public release date is now $PUB"
 
           # 6) Last check from the outside, the way a phone would see it: the link in the manifest must answer with the file.
           URL="$(jq -r .url dl/version.json)"

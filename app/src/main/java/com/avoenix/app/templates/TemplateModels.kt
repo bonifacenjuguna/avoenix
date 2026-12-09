@@ -182,6 +182,8 @@ object TemplateText {
         ConditionType.TEXT_EQUALS -> "the text is exactly \"${c.value}\""
         ConditionType.TEXT_CONTAINS -> "the text contains \"${c.value}\""
         ConditionType.APP_ACTIVE -> "the app is in front"
+        ConditionType.LOGIC -> com.avoenix.app.logic.Logic.title(c).lowercase()
+        ConditionType.EXPR -> "the expression ${c.value.take(60)} is true"
         else -> "${c.type.label.lowercase()} ${c.value.substringAfter('=', c.value)}"
     }
 
@@ -222,9 +224,13 @@ object TemplateText {
 
 private const val KEY = "template"
 
-fun FlowTemplate.toJson(): JSONObject = flow.toJson().put(
+/**
+ * The flow inside a template carries the placeholder id "template", so every template would share one id. A file with two or more of
+ * them was refused as "the same flow more than once". The file's flow id is the template's own id, which is unique.
+ */
+fun FlowTemplate.toJson(): JSONObject = flow.copy(id = id).toJson().put(
     KEY, JSONObject()
-        .put("tid", id).put("tagline", tagline).put("about", description).put("cat", category.name)
+        .put("tid", id).put("title", name).put("tagline", tagline).put("about", description).put("cat", category.name)
         .put("diff", difficulty.name).put("author", author).put("ver", version).put("tags", JSONArray(tags))
         .put("created", createdAt)
         .put("slots", JSONArray(slots.map {
@@ -248,7 +254,7 @@ fun JSONObject.toTemplate(source: TemplateSource, fallbackId: String): FlowTempl
     } ?: emptyList()
     return FlowTemplate(
         id = t?.optString("tid").orEmpty().ifBlank { fallbackId }.take(80),
-        name = flow.name.take(60), tagline = t?.optString("tagline").orEmpty().ifBlank { flow.description }.take(120),
+        name = t?.optString("title").orEmpty().ifBlank { flow.name }.take(60), tagline = t?.optString("tagline").orEmpty().ifBlank { flow.description }.take(120),
         description = t?.optString("about").orEmpty().ifBlank { flow.description }.take(600),
         category = runCatching { TemplateCategory.valueOf(t?.optString("cat").orEmpty()) }.getOrDefault(TemplateCategory.CUSTOM),
         flow = flow, slots = slots, tags = list(t?.optJSONArray("tags")).take(8).map { it.take(24) },
