@@ -1,0 +1,101 @@
+# On every pull request: builds the debug APK for the PR and for its base branch, then comments with
+#   - APK size before/after, and
+#   - permissions added or removed in any AndroidManifest.xml.
+# Avoenix declares many sensitive permissions, so a new one should never slip in unnoticed.
+# The comment is updated in place on each push. On pull requests from forks the token is read-only; the report then only appears in the run summary.
+name: PR report
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: pr-report-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  GRADLE_ARGS: --no-daemon --warning-mode=summary -Dorg.gradle.jvmargs=-Xmx3g
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: head }
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: true }
+
+      - name: Build the PR (debug APK)
+        working-directory: head
+        run: chmod +x gradlew && ./gradlew $GRADLE_ARGS assembleDebug
+
+      - name: Build the base branch (debug APK)
+        id: base
+        working-directory: base
+        continue-on-error: true       # if the base cannot build, the report just omits the comparison
+        run: chmod +x gradlew && ./gradlew $GRADLE_ARGS assembleDebug
+
+      - name: Write the report
+        run: |
+          python3 - <<'PY'
+          import glob, os, re
+          import xml.etree.ElementTree as ET
+
+          A = "{http://schemas.android.com/apk/res/android}"
+          def apk(d):
+              f = sorted(glob.glob(f"{d}/app/build/outputs/apk/debug/*.apk"))
+              return os.path.getsize(f[0]) if f else None
+          def perms(d):
+              s = set()
+              for p in glob.glob(f"{d}/app/src/*/AndroidManifest.xml"):
+                  for e in ET.parse(p).getroot().iter("uses-permission"):
+                      s.add(e.get(A + "name", "").rsplit(".", 1)[-1])
+              return s
+          def mb(n): return f"{n/1048576:.2f} MB"
+
+          h, b = apk("head"), apk("base")
+          ph, pb = perms("head"), perms("base")
+          lines = ["<!-- avoenix-pr-report -->", "## 📦 Build report", ""]
+          if h and b:
+              d = h - b
+              pct = d / b * 100 if b else 0
+              icon = "🔺" if pct > 5 else ("🔻" if d < 0 else "▫️")
+              lines += ["| | Base | This PR | Change |", "|---|---|---|---|",
+                        f"| Debug APK | {mb(b)} | {mb(h)} | {icon} {d/1024:+.0f} KB ({pct:+.1f}%) |", ""]
+              if pct > 5: lines += ["> ⚠️ The APK grew by more than 5%. Check for new assets or libraries.", ""]
+          elif h:
+              lines += [f"Debug APK: **{mb(h)}** (the base branch did not build, so there is nothing to compare).", ""]
+          added, removed = sorted(ph - pb), sorted(pb - ph)
+          if added:
+              lines += ["### ⚠️ Permissions added", *[f"- `{p}`" for p in added],
+                        "", "> Every new permission must be justified in the privacy policy and the release notes.", ""]
+          if removed:
+              lines += ["### Permissions removed", *[f"- `{p}`" for p in removed], ""]
+          if not added and not removed:
+              lines += [f"Permissions unchanged ({len(ph)} declared).", ""]
+          open("report.md", "w").write("\n".join(lines))
+          open(os.environ["GITHUB_STEP_SUMMARY"], "a").write("\n".join(lines))
+          PY
+
+      - name: Comment on the pull request
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment "${{ github.event.pull_request.number }}" --repo "$GITHUB_REPOSITORY" --body-file report.md --edit-last --create-if-none

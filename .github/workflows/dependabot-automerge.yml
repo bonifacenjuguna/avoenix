@@ -1,0 +1,31 @@
+# Merges SAFE Dependabot pull requests by itself once CI is green: patch updates only (1.2.3 -> 1.2.4).
+# Minor and major updates are left for you to read and merge.
+# One-time setup: Settings -> General -> "Allow auto-merge" ON, and protect main so that the "ci-passed" check is required
+# (without a required check GitHub has nothing to wait for and will not enable auto-merge).
+name: Dependabot auto-merge
+
+on: pull_request
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  automerge:
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@v2
+        with: { github-token: "${{ secrets.GITHUB_TOKEN }}" }
+      - name: Enable auto-merge for patch updates
+        if: steps.meta.outputs.update-type == 'version-update:semver-patch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL" || echo "::warning::Could not enable auto-merge (see the setup note at the top of this workflow)."
+      - name: Leave bigger updates to a human
+        if: steps.meta.outputs.update-type != 'version-update:semver-patch'
+        run: |
+          echo "Update type is ${{ steps.meta.outputs.update-type }}: waiting for a manual review."

@@ -67,3 +67,8 @@ and drop step targets.
 
 `core/FlowVars.kt`, `core/Place.kt`, `core/FlowHistory.kt`, `core/RunLog.kt`, `core/ShakeDetector.kt` (pure, tested) · `automation/SystemTriggers.kt`, `OcrReader.kt`, `EmergencyGestures.kt`, `AutomationEngine.kt` ·
 `widget/FlowShortcuts.kt` · editors in `ui/FlowSteps.kt` and `ui/FlowEditor.kt`.
+
+
+## Advanced logic
+
+Condition groups, reusable blocks, expressions, formulas and `{name|transform}` are described in [LOGIC.md](LOGIC.md).

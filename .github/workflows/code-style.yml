@@ -1,0 +1,61 @@
+# Kotlin code style (ktlint) on every push and pull request.
+# Advisory for now: findings are listed in the run summary and as annotations, but do not fail the build.
+# When the project is clean, delete the line "continue-on-error: true" to make it a gate.
+name: Code style
+
+on:
+  push:
+    branches: [main]
+    paths: ["**/*.kt", "**/*.kts", ".editorconfig", ".github/workflows/code-style.yml"]
+  pull_request:
+    paths: ["**/*.kt", "**/*.kts", ".editorconfig", ".github/workflows/code-style.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: style-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ktlint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ktlint
+        run: |
+          V=1.5.0
+          curl -sSfL "https://github.com/pinterest/ktlint/releases/download/${V}/ktlint" -o ktlint
+          chmod +x ktlint
+      - name: Relax rules that do not suit a Compose app (this runner only, your .editorconfig is not changed)
+        run: |
+          cat >> .editorconfig <<'EC'
+
+          [*.{kt,kts}]
+          ktlint_code_style = intellij_idea
+          max_line_length = off
+          ktlint_function_naming_ignore_when_annotated_with = Composable
+          ktlint_standard_no-wildcard-imports = disabled
+          EC
+      - name: Run ktlint
+        run: |
+          set +e
+          ./ktlint "app/src/**/*.kt" "*.kts" "app/*.kts" --reporter=plain --reporter=checkstyle,output=ktlint.xml > ktlint.txt 2>&1
+          CODE=$?
+          COUNT=$(grep -c '^' ktlint.txt || true)
+          {
+            echo "### ktlint"
+            if [ $CODE -eq 0 ]; then echo "No style problems found. ✅"; else
+              echo "**$COUNT** finding(s). First 40:"; echo '```'; head -40 ktlint.txt; echo '```'
+              echo "Fix them automatically with \`ktlint -F\` (run it locally, then commit)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Show the first findings as annotations on the files.
+          head -20 ktlint.txt | sed -E 's#^([^:]+):([0-9]+):([0-9]+): (.*)#::warning file=\1,line=\2,col=\3::\4#' || true
+          exit $CODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ktlint-report, path: ktlint.xml, if-no-files-found: ignore, retention-days: 14 }

@@ -126,7 +126,7 @@ data class RunEnd(val ok: Boolean, val detail: String, val kind: FailureKind? = 
 object NodeNaming {
     fun title(n: FlowNode): String = when (n.kind) {
         com.avoenix.app.core.NodeKind.TRIGGER -> "Trigger: ${n.trigger.label}"
-        com.avoenix.app.core.NodeKind.CONDITION -> n.condition?.let { c -> "If ${c.type.label}" + c.value.takeIf { it.isNotBlank() }?.let { ": ${it.take(40)}" }.orEmpty() } ?: "Condition"
+        com.avoenix.app.core.NodeKind.CONDITION -> n.condition?.let { c -> "If " + com.avoenix.app.logic.Logic.title(c) } ?: "Condition"
         com.avoenix.app.core.NodeKind.ACTION -> n.step?.let { s ->
             when (s.action) {
                 com.avoenix.app.core.ActionType.SET_VAR, com.avoenix.app.core.ActionType.READ_TEXT, com.avoenix.app.core.ActionType.READ_OCR ->
@@ -140,6 +140,6 @@ object NodeNaming {
 
 /** The names that can be used in `{placeholders}` in a text, found without expanding it. */
 internal fun placeholdersIn(text: String): Set<String> =
-    if (!text.contains('{')) emptySet() else Regex("\\{([A-Za-z][A-Za-z0-9_]{0,23})\\}").findAll(text).map { it.groupValues[1] }.toSet()
+    FlowVars.names(text)
 
 internal const val CAP_VARS = FlowVars.MAX_VARS

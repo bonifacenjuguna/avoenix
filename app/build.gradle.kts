@@ -24,8 +24,8 @@ android {
         applicationId = "com.avoenix.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.0.4"
+        versionCode = 7
+        versionName = "0.0.5"
 
         val googleWebClientId = credential("GOOGLE_WEB_CLIENT_ID")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
@@ -136,6 +136,9 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.fragment:fragment-ktx:1.8.3")
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // v0.0.5: the script engine. Mozilla Rhino is a JavaScript interpreter written in Java (MPL-2.0). It runs in interpreted mode (no code
+    // generation, which Android cannot do), with no access to Java classes, and every script is counted, limited and permission-checked.
+    implementation("org.mozilla:rhino:1.7.15")
     // Accounts: Google through Credential Manager.
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")

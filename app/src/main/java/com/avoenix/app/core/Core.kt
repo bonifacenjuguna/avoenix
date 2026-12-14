@@ -45,6 +45,8 @@ object Core {
             appOn.value = store.appOn
             _workflows.value = store.loadWorkflows()
             com.avoenix.app.vars.VarRepo.load(store.variablesJson, _workflows.value)
+            com.avoenix.app.script.ScriptRepo.load(store.scriptLibraryJson)
+            com.avoenix.app.script.ScriptRepo.persist = { store.scriptLibraryJson = it }
             _runs.value = RunLog.parse(store.runHistoryJson)
             Haptics.start(context.applicationContext)
             AppLog.install(context.applicationContext)
@@ -129,6 +131,7 @@ object Core {
     fun reloadWorkflows() {
         _workflows.value = store.loadWorkflows()
         com.avoenix.app.vars.VarRepo.load(store.variablesJson, _workflows.value)
+        com.avoenix.app.script.ScriptRepo.load(store.scriptLibraryJson)
     }
 
     fun saveWorkflow(w: Workflow) {

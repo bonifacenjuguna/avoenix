@@ -1,0 +1,27 @@
+# Closes issues and pull requests that have gone quiet, after a warning. Anything labelled keep-open, bug, security or pinned is never touched.
+name: Stale
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/stale@v9
+        with:
+          days-before-stale: 60
+          days-before-close: 14
+          stale-issue-message: "This issue has had no activity for 60 days. It will be closed in 14 days unless someone comments."
+          stale-pr-message: "This pull request has had no activity for 60 days. It will be closed in 14 days unless it is updated."
+          close-issue-message: "Closed because of no activity. Reopen it any time if it is still relevant."
+          exempt-issue-labels: "keep-open,bug,security,pinned"
+          exempt-pr-labels: "keep-open,security,pinned,dependencies"
+          operations-per-run: 60

@@ -16,7 +16,7 @@ object FlowHistory {
     const val MAX_TOTAL_CHARS = 400_000
 
     /** The part of a flow that counts as "its content". */
-    fun contentKey(w: Workflow): Workflow = w.copy(enabled = false, favorite = false, createdAt = 0L, modifiedAt = 0L)
+    fun contentKey(w: Workflow): Workflow = w.copy(enabled = false, favorite = false, createdAt = 0L, modifiedAt = 0L, script = w.script?.copy(granted = emptySet()))
 
     fun parse(text: String): Map<String, List<FlowVersion>> = runCatching {
         val o = JSONObject(text)

@@ -1,5 +1,9 @@
 package com.avoenix.app.vars
 
+import com.avoenix.app.logic.BlockKind
+import com.avoenix.app.logic.Expr
+import com.avoenix.app.logic.Logic
+import com.avoenix.app.logic.LogicBlock
 import com.avoenix.app.core.*
 
 /** How a flow uses one variable name. */
@@ -15,24 +19,21 @@ data class VarLiteralWrite(val name: String, val value: String)
  * it, when a condition compares it, or when a {name} appears in a step's text. Pure Kotlin, unit-tested.
  */
 object VarUsage {
-    private fun placeholder(name: String) = Regex("\\{" + Regex.escape(name) + "\\}")
-    private val ANY_PLACEHOLDER = Regex("\\{([A-Za-z][A-Za-z0-9_]{0,23})\\}")
-
-    private fun placeholdersOf(text: String): Set<String> =
-        if (!text.contains('{')) emptySet() else ANY_PLACEHOLDER.findAll(text).map { it.groupValues[1] }.toSet()
+    private fun placeholdersOf(text: String): Set<String> = FlowVars.names(text)
 
     private val ConditionType.isVar get() = name.startsWith("VAR_")
 
     private fun addAll(m: MutableMap<String, VarUse>, names: Collection<String>, u: VarUse) { names.forEach { m[it] = (m[it] ?: VarUse(false, false)) + u } }
 
-    private fun stepUse(s: Step, m: MutableMap<String, VarUse>) {
-        s.guard?.let { condUse(it, m) }
+    private fun stepUse(s: Step, m: MutableMap<String, VarUse>, blocks: List<LogicBlock>) {
+        s.guard?.let { condUse(it, m, blocks) }
         when (s.action) {
             ActionType.SET_VAR, ActionType.READ_TEXT -> {
                 val sp = FlowVars.split(s.target)
                 if (sp != null) {
                     addAll(m, listOf(sp.first), VarUse(false, true))
-                    addAll(m, placeholdersOf(sp.second), VarUse(true, false))
+                    val formula = s.action == ActionType.SET_VAR && sp.second.trimStart().startsWith("=")
+                    addAll(m, if (formula) Logic.varsInExpr(sp.second.trimStart().substring(1), blocks) else placeholdersOf(sp.second), VarUse(true, false))
                 }
             }
             ActionType.READ_OCR -> {
@@ -43,8 +44,9 @@ object VarUsage {
         }
     }
 
-    private fun condUse(c: Condition, m: MutableMap<String, VarUse>) {
-        if (c.type.isVar) {
+    private fun condUse(c: Condition, m: MutableMap<String, VarUse>, blocks: List<LogicBlock>) {
+        if (c.type == ConditionType.EXPR || c.type == ConditionType.LOGIC) addAll(m, Logic.varsIn(c, blocks), VarUse(true, false))
+        else if (c.type.isVar) {
             val sp = FlowVars.split(c.value)
             if (sp != null) { addAll(m, listOf(sp.first), VarUse(true, false)); addAll(m, placeholdersOf(sp.second), VarUse(true, false)) }
         } else addAll(m, placeholdersOf(c.value), VarUse(true, false))
@@ -54,8 +56,19 @@ object VarUsage {
     fun uses(w: Workflow): Map<String, VarUse> {
         val m = LinkedHashMap<String, VarUse>()
         val g = w.graph
-        if (g != null) g.nodes.forEach { n -> n.step?.let { stepUse(it, m) }; n.condition?.let { condUse(it, m) } }
-        else { w.steps.forEach { stepUse(it, m) }; w.branches.forEach { b -> condUse(b.condition, m); b.steps.forEach { stepUse(it, m) } } }
+        if (g != null) g.nodes.forEach { n -> n.step?.let { stepUse(it, m, w.logic) }; n.condition?.let { condUse(it, m, w.logic) } }
+        else { w.steps.forEach { stepUse(it, m, w.logic) }; w.branches.forEach { b -> condUse(b.condition, m, w.logic); b.steps.forEach { stepUse(it, m, w.logic) } } }
+        // a script names its variables in plain text, so they are found by reading it (renaming a variable does not rewrite scripts)
+        w.script?.let { sc ->
+            val f = com.avoenix.app.script.ScriptScan.analyze(sc.source)
+            addAll(m, f.varsRead, VarUse(true, false))
+            addAll(m, f.varsWritten, VarUse(false, true))
+        }
+        for (b in w.logic) {
+            val reads = if (b.kind == BlockKind.EXPRESSION) Logic.varsInExpr(b.body, w.logic) - b.params.toSet()
+            else Logic.varsIn(Condition(ConditionType.LOGIC, b.body), w.logic)
+            addAll(m, reads, VarUse(true, false))
+        }
         return m
     }
 
@@ -64,7 +77,7 @@ object VarUsage {
         val steps = w.allSteps()
         return steps.filter { it.action == ActionType.SET_VAR }.mapNotNull { s ->
             val sp = FlowVars.split(s.target) ?: return@mapNotNull null
-            if (sp.second.contains('{')) null else VarLiteralWrite(sp.first, sp.second)
+            if (sp.second.contains('{') || sp.second.trimStart().startsWith("=")) null else VarLiteralWrite(sp.first, sp.second)
         }
     }
 
@@ -82,14 +95,16 @@ object VarUsage {
 
     // ------------------------------------------------------------------ rename
 
-    private fun renameIn(text: String, from: String, to: String) = if (!text.contains('{')) text else text.replace(placeholder(from), "{$to}")
+    private fun renameIn(text: String, from: String, to: String) = FlowVars.rename(text, from, to)
 
     private fun renameStep(s: Step, from: String, to: String): Step {
         val guard = s.guard?.let { renameCond(it, from, to) }
         val target = when (s.action) {
             ActionType.SET_VAR, ActionType.READ_TEXT -> {
                 val sp = FlowVars.split(s.target)
-                if (sp == null) s.target else (if (sp.first == from) to else sp.first) + "=" + renameIn(sp.second, from, to)
+                if (sp == null) s.target else (if (sp.first == from) to else sp.first) + "=" + (
+                    if (s.action == ActionType.SET_VAR && sp.second.trimStart().startsWith("=")) "=" + Expr.rename(sp.second.trimStart().substring(1), from, to)
+                    else renameIn(sp.second, from, to))
             }
             ActionType.READ_OCR -> {
                 val n = s.target.substringBefore('=')
@@ -100,11 +115,7 @@ object VarUsage {
         return s.copy(target = target, guard = guard)
     }
 
-    private fun renameCond(c: Condition, from: String, to: String): Condition {
-        if (!c.type.isVar) return c.copy(value = renameIn(c.value, from, to))
-        val sp = FlowVars.split(c.value) ?: return c
-        return c.copy(value = (if (sp.first == from) to else sp.first) + "=" + renameIn(sp.second, from, to))
-    }
+    private fun renameCond(c: Condition, from: String, to: String): Condition = Logic.renameVar(c, from, to)
 
     /** The flow with every use of [from] changed to [to]. */
     fun rename(w: Workflow, from: String, to: String): Workflow {
@@ -114,7 +125,8 @@ object VarUsage {
             steps = w.steps.map { renameStep(it, from, to) },
             branches = w.branches.map { b -> Branch(renameCond(b.condition, from, to), b.steps.map { renameStep(it, from, to) }) },
             graph = g?.copy(nodes = g.nodes.map { n -> n.copy(step = n.step?.let { renameStep(it, from, to) }, condition = n.condition?.let { renameCond(it, from, to) }) }),
-            vars = w.vars.map { if (it.name == from) it.copy(name = to) else it }
+            vars = w.vars.map { if (it.name == from) it.copy(name = to) else it },
+            logic = w.logic.map { Logic.renameInBlock(it, from, to) }
         )
     }
 

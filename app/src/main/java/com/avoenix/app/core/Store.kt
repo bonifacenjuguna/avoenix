@@ -303,6 +303,17 @@ class Store(context: Context) {
     var flowEditorView: Int
         get() = p.getInt("flow_editor_view", 0); set(v) = p.edit().putInt("flow_editor_view", v).apply()
 
+    // ---- scripting (v0.0.5) ----
+    /** Saved scripts, kept encrypted like flows. */
+    var scriptLibraryJson: String
+        get() = secureGet("script_library", "[]"); set(v) = securePut("script_library", v)
+    /** The size of the code in the script editor, in sp. */
+    var scriptFontSp: Int
+        get() = p.getInt("script_font_sp", 13).coerceIn(10, 20); set(v) = p.edit().putInt("script_font_sp", v.coerceIn(10, 20)).apply()
+    /** Where a test run of a script goes: 0 simulate, 1 observe, 2 on the phone. Starts on simulate, which touches nothing. */
+    var scriptRunMode: Int
+        get() = p.getInt("script_run_mode", 0).coerceIn(0, 2); set(v) = p.edit().putInt("script_run_mode", v.coerceIn(0, 2)).apply()
+
 
     // ---- app lock (v0.0.3). None of these are part of a backup. ----
     var appLockEnabled: Boolean
@@ -412,7 +423,7 @@ class Store(context: Context) {
 
     companion object {
         /** Settings whose value is kept encrypted at rest. */
-        val SECURE_KEYS = listOf("workflows", "schedules", "schedule_runs", "notif_rules", "notif_records", "flow_history", "run_history", "debug_breakpoints", "debug_replays", "variables")
+        val SECURE_KEYS = listOf("workflows", "schedules", "schedule_runs", "notif_rules", "notif_records", "flow_history", "run_history", "debug_breakpoints", "debug_replays", "variables", "script_library")
 
         val ALL_TOOLS = listOf("screenshot", "record", "observe", "inspector", "flows", "app", "close", "lock", "theme", "stopflow", "snap")
         /** Lock stays off by default so adding "close" does not make the ring any bigger. Both can be switched on in Overlay Studio. */

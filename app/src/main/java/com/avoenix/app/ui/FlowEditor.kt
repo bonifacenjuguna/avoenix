@@ -93,6 +93,7 @@ internal fun ConditionType.short() = when (this) {
     ConditionType.TEXT_EQUALS -> "Text equals"; ConditionType.TEXT_CONTAINS -> "Text contains"; ConditionType.APP_ACTIVE -> "App is active"
     ConditionType.VAR_EQUALS -> "Variable equals"; ConditionType.VAR_CONTAINS -> "Variable contains"
     ConditionType.VAR_GREATER -> "Variable greater than"; ConditionType.VAR_LESS -> "Variable less than"
+    else -> label
 }
 
 internal fun ActionType.short() = when (this) {
@@ -133,7 +134,7 @@ private fun nodeSummary(n: FlowNode, w: Workflow, app: (String) -> String): Stri
         TriggerType.LOCATION_ARRIVE, TriggerType.LOCATION_LEAVE -> Place.parse(n.value)?.let { it.name.ifBlank { "Chosen place" } } ?: "Choose a place"
         else -> n.trigger.label
     }
-    NodeKind.CONDITION -> n.condition?.let { c -> if (c.type == ConditionType.APP_ACTIVE) app(c.value.ifBlank { w.targetPackage }) else c.value.ifBlank { "Set the value" } } ?: ""
+    NodeKind.CONDITION -> n.condition?.let { c -> if (c.type == ConditionType.APP_ACTIVE) app(c.value.ifBlank { w.targetPackage }) else if (c.type == ConditionType.LOGIC) com.avoenix.app.logic.Logic.title(c).removePrefix("Condition group: ") else c.value.ifBlank { "Set the value" } } ?: ""
     NodeKind.ACTION -> n.step?.let { s ->
         when (s.action) {
             ActionType.WAIT -> "${s.target.ifBlank { "1000" }} ms"
@@ -158,7 +159,7 @@ internal fun blurb(a: ActionType) = when (a) {
     ActionType.BACK -> "Press the Back button"
     ActionType.HOME -> "Press the Home button"
     ActionType.STOP -> "End the flow successfully"
-    ActionType.SET_VAR -> "Store a value, or count with {n}+1"
+    ActionType.SET_VAR -> "Store a value, count with {n}+1, or start with = for a formula"
     ActionType.READ_TEXT -> "Copy an element's text into a variable"
     ActionType.READ_OCR -> "Read the words on screen into a variable"
 }
@@ -173,6 +174,19 @@ internal fun blurb(c: ConditionType) = when (c) {
     ConditionType.VAR_CONTAINS -> "Yes if a variable contains a text"
     ConditionType.VAR_GREATER -> "Yes if a variable is a bigger number"
     ConditionType.VAR_LESS -> "Yes if a variable is a smaller number"
+    ConditionType.VAR_NOT_EQUALS -> "Yes if a variable is different from a value"
+    ConditionType.VAR_NOT_CONTAINS -> "Yes if a variable leaves a text out"
+    ConditionType.VAR_STARTS_WITH -> "Yes if a variable starts with a text"
+    ConditionType.VAR_ENDS_WITH -> "Yes if a variable ends with a text"
+    ConditionType.VAR_GREATER_EQ -> "Yes if a variable is at least a number"
+    ConditionType.VAR_LESS_EQ -> "Yes if a variable is at most a number"
+    ConditionType.VAR_BETWEEN -> "Yes if a variable is inside a range"
+    ConditionType.VAR_IN_LIST -> "Yes if a variable is one of a list"
+    ConditionType.VAR_MATCHES -> "Yes if a variable fits a pattern"
+    ConditionType.VAR_EMPTY -> "Yes if a variable has nothing in it"
+    ConditionType.VAR_NOT_EMPTY -> "Yes if a variable has something in it"
+    ConditionType.EXPR -> "Yes if the expression is true"
+    ConditionType.LOGIC -> "Yes if the group of checks is true"
 }
 
 // ---------------------------------------------------------------- geometry helpers (content units are dp)
@@ -243,6 +257,14 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
     fun fallbackName() = if (initial.name.isNotBlank()) initial.name else Core.suggestFlowName()
     var graph by remember { mutableStateOf(startGraph) }
 
+    // The script's text lives in its own editor state (so typing does not redraw this whole screen) and is copied into the flow a moment
+    // after typing stops, and always before the flow is saved, run or closed.
+    val scriptState = remember { ScriptEditorState(initial.script?.source ?: "") }
+    fun scriptPending(): Boolean = (meta.script?.source ?: "") != scriptState.text && (meta.script != null || scriptState.text.isNotBlank())
+    fun syncScript() {
+        if (scriptPending()) meta = meta.copy(script = (meta.script ?: com.avoenix.app.script.FlowScript()).copy(source = scriptState.text))
+    }
+
     fun compile(): Workflow {
         val t = graph.trigger()
         return meta.copy(
@@ -263,7 +285,7 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
     var selected by remember { mutableStateOf<String?>(null) }
     var sheetFor by remember { mutableStateOf<String?>(null) }
     var addAt by remember { mutableStateOf<AddTarget?>(null) }
-    var viewMode by remember { mutableIntStateOf(Core.store.flowEditorView) }   // 0 Steps, 1 Canvas
+    var viewMode by remember { mutableIntStateOf(Core.store.flowEditorView) }   // 0 Steps, 1 Canvas, 2 Script
     var reveal by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var revealCount by remember { mutableIntStateOf(0) }
     var appPick by remember { mutableStateOf<((String) -> Unit)?>(null) }
@@ -271,6 +293,7 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
     var appsBefore by remember { mutableStateOf(emptySet<String>()) }
     var showSettings by remember { mutableStateOf(false) }
     var showVars by remember { mutableStateOf(false) }
+    var showLogic by remember { mutableStateOf(false) }
     var showIssues by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var confirmClose by remember { mutableStateOf(false) }
@@ -305,7 +328,9 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
         breakpointIds = next.points.map { it.nodeId }.toSet()
     }
 
-    val issues = remember(graph, meta.targetPackage) { graph.issues(compile(), Core.store.selectedApps) }
+    val issues = remember(graph, meta.targetPackage, meta.script) {
+        if (meta.runsScript) com.avoenix.app.script.ScriptChecks.issues(meta, Core.store.selectedApps) else graph.issues(compile(), Core.store.selectedApps)
+    }
     val blocking = issues.filter { it.blocking }
     val issueNodes = blocking.mapNotNull { it.nodeId }.toSet()
 
@@ -330,9 +355,10 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
     fun toast(m: String) = Toast.makeText(ctx, m, Toast.LENGTH_LONG).show()
 
     fun save(close: Boolean): Boolean {
+        syncScript()
         if (meta.name.isBlank()) meta = meta.copy(name = fallbackName())
         val w = compile()
-        val bad = w.graph!!.issues(w, Core.store.selectedApps).count { it.blocking }
+        val bad = (if (w.runsScript) com.avoenix.app.script.ScriptChecks.issues(w, Core.store.selectedApps) else w.graph!!.issues(w, Core.store.selectedApps)).count { it.blocking }
         val final = if (bad > 0 && w.enabled) w.copy(enabled = false) else w
         Core.saveWorkflow(final)
         meta = meta.copy(enabled = final.enabled)
@@ -342,7 +368,7 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
         return true
     }
 
-    fun requestClose() { if (dirty) confirmClose = true else onClose() }
+    fun requestClose() { val pending = scriptPending(); syncScript(); if (dirty || pending) confirmClose = true else onClose() }
     BackHandler { requestClose() }
 
     fun fixFirst() {
@@ -352,6 +378,7 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
     }
 
     fun testRun() {
+        syncScript()
         if (blocking.isNotEmpty()) { fixFirst(); return }
         val w = compile()
         val err = AutomationEngine.validate(w)
@@ -470,20 +497,32 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         AvTopBarCustom({ EditableFlowTitle(meta.name, if (initial.name.isNotBlank()) initial.name else suggestedName) { meta = meta.copy(name = it.take(60)) } }, { requestClose() }) {
-            IconButton(onClick = { if (undo.isNotEmpty()) { val prev = undo.removeAt(undo.lastIndex); redo.add(graph); graph = prev; selected = null } }, enabled = undo.isNotEmpty()) { Icon(Icons.AutoMirrored.Outlined.Undo, "Undo") }
-            IconButton(onClick = { if (redo.isNotEmpty()) { val nxt = redo.removeAt(redo.lastIndex); undo.add(graph); graph = nxt; selected = null } }, enabled = redo.isNotEmpty()) { Icon(Icons.AutoMirrored.Outlined.Redo, "Redo") }
+            IconButton(onClick = { if (viewMode == 2) scriptState.undo() else if (undo.isNotEmpty()) { val prev = undo.removeAt(undo.lastIndex); redo.add(graph); graph = prev; selected = null } }, enabled = if (viewMode == 2) scriptState.canUndo else undo.isNotEmpty()) { Icon(Icons.AutoMirrored.Outlined.Undo, "Undo") }
+            IconButton(onClick = { if (viewMode == 2) scriptState.redo() else if (redo.isNotEmpty()) { val nxt = redo.removeAt(redo.lastIndex); undo.add(graph); graph = nxt; selected = null } }, enabled = if (viewMode == 2) scriptState.canRedo else redo.isNotEmpty()) { Icon(Icons.AutoMirrored.Outlined.Redo, "Redo") }
             IconButton(onClick = { showHistory = true }) { Icon(Icons.Outlined.History, "Run history") }
             TextButton(onClick = { save(false) }, enabled = dirty) { Text("Save") }
         }
 
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-            SegmentedButton(selected = viewMode == 0, onClick = { viewMode = 0; Core.store.flowEditorView = 0 }, shape = SegmentedButtonDefaults.itemShape(0, 2),
+            SegmentedButton(selected = viewMode == 0, onClick = { viewMode = 0; Core.store.flowEditorView = 0 }, shape = SegmentedButtonDefaults.itemShape(0, 3),
                 icon = { Icon(Icons.Outlined.FormatListNumbered, null, Modifier.size(18.dp)) }) { Text("Steps") }
-            SegmentedButton(selected = viewMode == 1, onClick = { viewMode = 1; Core.store.flowEditorView = 1 }, shape = SegmentedButtonDefaults.itemShape(1, 2),
+            SegmentedButton(selected = viewMode == 1, onClick = { viewMode = 1; Core.store.flowEditorView = 1 }, shape = SegmentedButtonDefaults.itemShape(1, 3),
                 icon = { Icon(Icons.Outlined.AccountTree, null, Modifier.size(18.dp)) }) { Text("Canvas") }
+            SegmentedButton(selected = viewMode == 2, onClick = { viewMode = 2; Core.store.flowEditorView = 2 }, shape = SegmentedButtonDefaults.itemShape(2, 3),
+                icon = { Icon(Icons.Outlined.Code, null, Modifier.size(18.dp)) }) { Text("Script") }
         }
 
-        if (viewMode == 0) StepsView(
+        if (meta.runsScript && viewMode != 2) ScriptActiveNotice(
+            onOpen = { viewMode = 2; Core.store.flowEditorView = 2 },
+            onSwitchBack = { meta = meta.copy(script = meta.script?.copy(enabled = false)) }
+        )
+
+        if (viewMode == 2) ScriptWorkbench(
+            meta = meta, state = scriptState, hasSteps = hasSteps,
+            onScript = { meta = meta.copy(script = it) },
+            compileForGenerate = { compile() },
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        ) else if (viewMode == 0) StepsView(
             host, reveal, needsStep = !hasSteps,
             onTemplate = { t ->
                 checkpoint()
@@ -715,7 +754,8 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
         val hintLevel: Int
         when {
             running -> { hintText = "Running. Emergency stop is always available."; hintLevel = 2; hintAction = {} }
-            !hasSteps -> { hintText = "1 step needed. Tap the highlighted + to add it."; hintLevel = 1; hintAction = { openAdd() } }
+            meta.runsScript && blocking.isEmpty() -> { hintText = "This flow runs its script, not these steps. Tap Test run to try it."; hintLevel = 0; hintAction = { viewMode = 2 } }
+            !hasSteps && !meta.runsScript -> { hintText = "1 step needed. Tap the highlighted + to add it."; hintLevel = 1; hintAction = { openAdd() } }
             blocking.isNotEmpty() -> { hintText = "${blocking.size} to fix: ${blocking.first().message}"; hintLevel = 1; hintAction = { fixFirst() } }
             !engineReady -> {
                 hintText = "Ready to build. Turn on automation to run it."; hintLevel = 2
@@ -723,13 +763,15 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
             }
             else -> { hintText = "Ready. Tap Test run to try it."; hintLevel = 0; hintAction = {} }
         }
+        if (viewMode != 2) {
         if (mine != null) DebugBar(mine, onInspect = { showInspector = true }, onClose = {})
         FlowStatusBar(hintText, hintLevel, running, onHint = hintAction) { if (running) { if (simulating) mine?.abort() else Core.emit(CoreEvent.EmergencyStop) } else testRun() }
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 2.dp) {
             Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 4.dp, vertical = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 ToolbarButton(Icons.Outlined.Add, "Add") { openAdd() }
                 ToolbarButton(Icons.Outlined.BugReport, "Debug", badge = breakpointIds.size.takeIf { it > 0 }) {
-                    if (blocking.isNotEmpty()) fixFirst() else if (mine != null && dbgState?.phase != Phase.ENDED) showInspector = true else showDebugLaunch = true
+                    if (meta.runsScript) { toast("This flow runs its script. Debug it in the Script tab."); viewMode = 2 }
+                    else if (blocking.isNotEmpty()) fixFirst() else if (mine != null && dbgState?.phase != Phase.ENDED) showInspector = true else showDebugLaunch = true
                 }
                 if (viewMode == 1) {
                     ToolbarButton(Icons.Outlined.AutoFixHigh, "Tidy") { checkpoint(); graph = graph.autoLayout(); fit() }
@@ -738,6 +780,7 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
                 ToolbarButton(Icons.Outlined.FactCheck, "Check", badge = if (blocking.isNotEmpty()) blocking.size else null) { showIssues = true }
                 ToolbarButton(Icons.Outlined.Tune, "Flow") { showSettings = true }
             }
+        }
         }
     }
 
@@ -852,6 +895,7 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
     }
 
     if (showVars) FlowVariablesSheet(compile(), { meta = meta.copy(vars = it) }, { showVars = false })
+    if (showLogic) LogicBlocksSheet(compile(), { meta = meta.copy(logic = it) }, { showLogic = false })
     if (showSettings) ModalBottomSheet(onDismissRequest = { showSettings = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         var tagText by remember { mutableStateOf(meta.tags.joinToString(", ")) }
         val folders = remember { Core.workflows.value.map { it.folder }.filter { it.isNotBlank() }.distinct().sorted() }
@@ -868,6 +912,10 @@ fun FlowEditor(initial: Workflow, onClose: () -> Unit) {
             SectionHeader("Variables")
             Group {
                 ListRow("Variables", if (meta.vars.isEmpty()) "Values this flow remembers" else "${meta.vars.size} local variable${if (meta.vars.size == 1) "" else "s"}", icon = VariablesIcon, onClick = { showVars = true })
+            }
+            SectionHeader("Logic")
+            Group {
+                ListRow("Logic blocks", if (meta.logic.isEmpty()) "Reusable checks and formulas" else "${meta.logic.size} block${if (meta.logic.size == 1) "" else "s"}", icon = Icons.Outlined.AccountTree, onClick = { showLogic = true })
             }
             SectionHeader("Limits")
             Group {

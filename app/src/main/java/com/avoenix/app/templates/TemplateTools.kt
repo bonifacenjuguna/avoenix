@@ -18,7 +18,7 @@ object TemplateTools {
     /** Turns a flow the person already has into a template. The target app becomes a blank, so the template can be reused for another app. */
     fun fromFlow(w: Workflow, name: String, tagline: String, category: TemplateCategory, author: String, blankOutApp: Boolean): FlowTemplate {
         val slots = ArrayList<TemplateSlot>()
-        var flow = w.copy(id = "template", enabled = false, createdAt = 0L, modifiedAt = 0L, guarded = false, favorite = false, folder = "", name = name.trim().take(60))
+        var flow = w.copy(id = "template", enabled = false, createdAt = 0L, modifiedAt = 0L, guarded = false, favorite = false, folder = "", name = name.trim().take(60), script = w.script?.withoutGrants())
         val pkg = w.targetPackage
         if (blankOutApp && pkg.isNotBlank()) {
             slots += TemplateSlot("app", "App", SlotKind.APP, "The app this flow works with", pkg)

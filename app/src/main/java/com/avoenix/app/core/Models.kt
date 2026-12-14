@@ -1,5 +1,6 @@
 package com.avoenix.app.core
 
+import com.avoenix.app.script.toFlowScript
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -81,7 +82,26 @@ enum class ConditionType(val label: String) {
     VAR_EQUALS("Variable equals"),
     VAR_CONTAINS("Variable contains"),
     VAR_GREATER("Variable is greater than"),
-    VAR_LESS("Variable is less than")
+    VAR_LESS("Variable is less than"),
+    /** More variable checks (v0.0.5). The value is "name=expected" like the four above. "Is empty" and "is not empty" ignore the expected part. */
+    VAR_NOT_EQUALS("Variable does not equal"),
+    VAR_NOT_CONTAINS("Variable does not contain"),
+    VAR_STARTS_WITH("Variable starts with"),
+    VAR_ENDS_WITH("Variable ends with"),
+    VAR_GREATER_EQ("Variable is at least"),
+    VAR_LESS_EQ("Variable is at most"),
+    /** Expected is a range written 10..20, both ends included. For dates and times too: 2026-01-01..2026-12-31. */
+    VAR_BETWEEN("Variable is between"),
+    /** Expected is a list written a, b, c. */
+    VAR_IN_LIST("Variable is one of"),
+    /** Expected is a pattern that must fit the whole value. */
+    VAR_MATCHES("Variable matches pattern"),
+    VAR_EMPTY("Variable is empty"),
+    VAR_NOT_EMPTY("Variable is not empty"),
+    /** A true/false expression such as {n} > 3 and contains({title}, "ok"). The value is the expression. */
+    EXPR("Expression"),
+    /** A group of checks joined by all / any / exactly one / at least N, which can hold other groups. The value is the group as text. */
+    LOGIC("Condition group")
 }
 
 enum class ActionType(val label: String) {
@@ -147,11 +167,37 @@ data class Workflow(
     /** Starred: listed first, on the home-screen widget and as an app shortcut. */
     val favorite: Boolean = false,
     /** Definitions of this flow's own (local) variables. Global variables are kept by the Variable Manager. */
-    val vars: List<VarDecl> = emptyList()
+    val vars: List<VarDecl> = emptyList(),
+    /** Reusable condition groups and expressions of this flow (v0.0.5). They travel with the flow, so backups, sharing and templates keep them. */
+    val logic: List<com.avoenix.app.logic.LogicBlock> = emptyList(),
+    /**
+     * The flow's script (v0.0.5). It is always kept with the flow; it only runs when [FlowScript.enabled] is on, and the Steps and
+     * Canvas are kept untouched either way, so switching back loses nothing.
+     */
+    val script: com.avoenix.app.script.FlowScript? = null
 ) {
-    fun allSteps(): List<Step> = graph?.nodes?.mapNotNull { it.step } ?: (steps + branches.flatMap { it.steps })
-    fun hasConditions(): Boolean = graph?.nodes?.any { it.kind == NodeKind.CONDITION } ?: branches.isNotEmpty()
-    fun hasContent(): Boolean = graph?.nodes?.any { it.kind != NodeKind.TRIGGER } ?: (steps.isNotEmpty() || branches.isNotEmpty())
+    /** True when this flow is run by its script instead of its Steps and Canvas. */
+    val runsScript: Boolean get() = script?.enabled == true
+
+    /**
+     * For a script flow these are the steps the script amounts to, found by reading its code, so everything that reasons about a
+     * flow through its steps (the safety review, the scheduler, Smart Analysis) sees a script flow for what it does.
+     */
+    fun allSteps(): List<Step> {
+        val sc = script
+        if (sc != null && sc.enabled) return com.avoenix.app.script.ScriptScan.steps(sc.source)
+        return graph?.nodes?.mapNotNull { it.step } ?: (steps + branches.flatMap { it.steps })
+    }
+    fun hasConditions(): Boolean {
+        val sc = script
+        if (sc != null && sc.enabled) return com.avoenix.app.script.ScriptScan.analyze(sc.source).readsScreen
+        return graph?.nodes?.any { it.kind == NodeKind.CONDITION } ?: branches.isNotEmpty()
+    }
+    fun hasContent(): Boolean {
+        val sc = script
+        if (sc != null && sc.enabled) return sc.hasCode()
+        return graph?.nodes?.any { it.kind != NodeKind.TRIGGER } ?: (steps.isNotEmpty() || branches.isNotEmpty())
+    }
 }
 
 /** How one step of a run went: 1 done, 2 failed, 3 skipped (the same codes as the canvas colours). Never holds variable values or read text. */
@@ -197,6 +243,8 @@ fun Workflow.toJson(): JSONObject = JSONObject()
     .apply { if (createdAt > 0) put("created", createdAt); if (modifiedAt > 0) put("modified", modifiedAt) }
     .apply { if (guarded) put("grd", true); if (favorite) put("fav", true) }
     .apply { if (vars.isNotEmpty()) put("vars", vars.toVarJson()) }
+    .apply { if (logic.isNotEmpty()) put("logic", com.avoenix.app.logic.logicToJson(logic)) }
+    .apply { script?.let { put("scr", it.toJson()) } }
 
 fun JSONObject.toWorkflow(): Workflow {
     val steps = getJSONArray("steps").let { a -> (0 until a.length()).map { a.getJSONObject(it).toStep() } }
@@ -218,6 +266,8 @@ fun JSONObject.toWorkflow(): Workflow {
         optInt("schema", 1),
         optLong("created", 0L), optLong("modified", 0L),
         optBoolean("grd", false), optBoolean("fav", false),
-        parseVarDecls(optJSONArray("vars"))
+        parseVarDecls(optJSONArray("vars")),
+        logic = com.avoenix.app.logic.parseLogicBlocks(optJSONArray("logic")),
+        script = optJSONObject("scr")?.toFlowScript()
     )
 }
