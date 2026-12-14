@@ -138,7 +138,7 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
     // v0.0.5: the script engine. Mozilla Rhino is a JavaScript interpreter written in Java (MPL-2.0). It runs in interpreted mode (no code
     // generation, which Android cannot do), with no access to Java classes, and every script is counted, limited and permission-checked.
-    implementation("org.mozilla:rhino:1.7.15")
+    implementation("org.mozilla:rhino:1.9.3")
     // Accounts: Google through Credential Manager.
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
