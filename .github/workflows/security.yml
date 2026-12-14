@@ -1,0 +1,180 @@
+# Security checks for Avoenix.
+#   gradle-wrapper   verifies gradlew's wrapper jar is the genuine Gradle one (a classic supply-chain attack)
+#   secrets          scans the whole git history for leaked keys/tokens (gitleaks) and for files that must never be committed
+#   android-manifest guards the privacy promises: not debuggable, no backup, no cleartext, explicit exports, no forbidden permissions
+#   workflow-audit   audits the workflow files themselves (zizmor): injection, over-broad permissions, unpinned actions
+#   codeql           static analysis of Kotlin/Java, JavaScript and workflows (public repos, or set the variable ENABLE_CODEQL=true)
+#   security-passed  ONE required check for branch protection
+# Runs on pushes to main, on pull requests, every Monday, and on demand.
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gradle-wrapper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: gradle/actions/wrapper-validation@v4
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }       # full history: a secret deleted in a later commit is still leaked
+
+      - name: Files that must never be committed
+        run: |
+          set -uo pipefail
+          BAD="$(git ls-files | grep -Ei '(\.jks|\.keystore|\.p12|\.pfx|\.pem|\.key|\.der)$|(^|/)(signing\.properties|keystore\.properties|google-services\.json|\.env)$|(^|/)local\.properties$' || true)"
+          if [ -n "$BAD" ]; then
+            echo "::error::Sensitive files are tracked by git:"; echo "$BAD"
+            echo "Remove them from git AND rotate the secrets they hold (deleting a file does not erase it from history)."; exit 1
+          fi
+          # Same check across the whole history, so a file that was committed once and deleted still fails loudly.
+          HIST="$(git log --all --name-only --pretty=format: | grep -Ei '\.(jks|keystore|p12|pfx)$|(^|/)(signing|keystore)\.properties$' | sort -u || true)"
+          if [ -n "$HIST" ]; then echo "::error::Signing material exists in the git history:"; echo "$HIST"; exit 1; fi
+          echo "No sensitive files tracked, none in history."
+
+      - name: Scan the git history for secrets (gitleaks)
+        run: |
+          set -euo pipefail
+          V=8.21.2
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${V}/gitleaks_${V}_linux_x64.tar.gz" -o gitleaks.tgz
+          tar -xzf gitleaks.tgz gitleaks
+          ./gitleaks detect --source . --redact --no-banner --verbose --exit-code 1
+          # To allow a known false positive, add its fingerprint to a .gitleaksignore file in the repo root.
+
+  android-manifest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the Android manifests
+        run: |
+          python3 - <<'PY'
+          import glob, os, sys
+          import xml.etree.ElementTree as ET
+
+          A = "{http://schemas.android.com/apk/res/android}"
+          # Permissions Avoenix has promised never to ask for. Edit this list to match your privacy policy.
+          FORBIDDEN = {
+              "READ_SMS", "SEND_SMS", "RECEIVE_SMS", "READ_CONTACTS", "WRITE_CONTACTS", "READ_CALL_LOG", "WRITE_CALL_LOG",
+              "READ_PHONE_STATE", "READ_PHONE_NUMBERS", "CALL_PHONE", "ANSWER_PHONE_CALLS", "MANAGE_EXTERNAL_STORAGE",
+              "READ_CALENDAR", "WRITE_CALENDAR", "BODY_SENSORS", "GET_ACCOUNTS", "QUERY_ALL_PACKAGES", "CAMERA",
+          }
+          errors, warnings, perms, exported = [], [], [], []
+
+          for path in sorted(glob.glob("app/src/*/AndroidManifest.xml")):
+              flavour = path.split("/")[2]
+              root = ET.parse(path).getroot()
+              for p in root.iter("uses-permission"):
+                  name = p.get(A + "name", "")
+                  short = name.rsplit(".", 1)[-1]
+                  perms.append((flavour, short))
+                  if short in FORBIDDEN:
+                      errors.append(f"{path}: forbidden permission {name}")
+              app = root.find("application")
+              if app is None:
+                  continue
+              if app.get(A + "debuggable") == "true":
+                  errors.append(f"{path}: android:debuggable=\"true\"")
+              if flavour == "main":
+                  backup = app.get(A + "allowBackup")
+                  if backup is None:
+                      errors.append(f"{path}: android:allowBackup is not set (defaults to true: app data would be extractable with adb)")
+                  elif backup == "true":
+                      errors.append(f"{path}: android:allowBackup=\"true\"")
+              if app.get(A + "usesCleartextTraffic") == "true":
+                  errors.append(f"{path}: android:usesCleartextTraffic=\"true\"")
+              for kind in ("activity", "activity-alias", "service", "receiver", "provider"):
+                  for c in app.iter(kind):
+                      name = c.get(A + "name", "?")
+                      exp = c.get(A + "exported")
+                      has_filter = c.find("intent-filter") is not None
+                      if exp is None and has_filter:
+                          errors.append(f"{path}: <{kind} {name}> has an intent-filter but no explicit android:exported")
+                      if exp == "true":
+                          guarded = c.get(A + "permission") is not None
+                          exported.append((kind, name, guarded))
+                          if kind in ("service", "receiver", "provider") and not guarded:
+                              warnings.append(f"{path}: exported <{kind} {name}> has no android:permission")
+                  
+          out = open(os.environ["GITHUB_STEP_SUMMARY"], "a")
+          out.write("### Android manifest\n")
+          out.write(f"**{len(perms)}** permissions declared, **{len(exported)}** exported components\n\n")
+          out.write("<details><summary>Permissions</summary>\n\n" + "\n".join(f"- `{s}`" for _, s in sorted(set(perms), key=lambda x: x[1])) + "\n\n</details>\n\n")
+          for e in errors: out.write(f"- ❌ {e}\n")
+          for w in warnings: out.write(f"- ⚠️ {w}\n")
+          out.close()
+          for w in warnings: print(f"::warning::{w}")
+          for e in errors: print(f"::error::{e}")
+          sys.exit(1 if errors else 0)
+          PY
+
+  workflow-audit:
+    # Looks for the mistakes that turn a workflow into an attack path: untrusted input in shell, broad permissions, mutable action tags.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true            # advisory; flip to a hard gate once the findings are dealt with
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: zizmor
+        run: |
+          pip install --quiet zizmor==1.5.2
+          zizmor --format=plain .github/workflows
+
+  codeql:
+    # CodeQL on a PRIVATE repository needs GitHub Advanced Security. Public repos get it free; for a private one with GHAS,
+    # set the repository variable ENABLE_CODEQL to true.
+    if: github.event.repository.private == false || vars.ENABLE_CODEQL == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [java-kotlin, javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  security-passed:
+    if: always()
+    needs: [gradle-wrapper, secrets, android-manifest, codeql]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo '${{ toJSON(needs) }}'
+          if [ "${{ contains(needs.*.result, 'failure') }}" = "true" ] || [ "${{ contains(needs.*.result, 'cancelled') }}" = "true" ]; then
+            echo "::error::A required security check failed."; exit 1
+          fi
+          echo "All required security checks passed (skipped ones do not apply to this repository)."

@@ -127,6 +127,7 @@ enum class Dest(val title: String, val icon: ImageVector, val tab: Boolean) {
     SCHEDULES("Schedules", Icons.Outlined.Schedule, false),
     TEMPLATES("Templates", Icons.Outlined.AutoAwesomeMosaic, false),
     VARIABLES("Variables", VariablesIcon, false),
+    SCRIPTS("Scripts", Icons.Outlined.Code, false),
     ANALYSIS("Smart Analysis", Icons.Outlined.Insights, false),
     NOTIF_RULES("Notification Rules", Icons.Outlined.Rule, false),
     BACKUP("Backup & Restore", Icons.Outlined.SettingsBackupRestore, false),
@@ -349,6 +350,7 @@ fun AvoenixApp(vm: LibraryViewModel, requested: String?, consumed: () -> Unit) {
                     Dest.SCHEDULES -> SchedulerScreen(back)
                     Dest.TEMPLATES -> TemplatesScreen(back)
                     Dest.VARIABLES -> VariablesScreen(back) { go(it) }
+                    Dest.SCRIPTS -> ScriptsScreen(back) { go(it) }
                     Dest.ANALYSIS -> AnalysisScreen(back)
                     Dest.NOTIF_RULES -> NotificationsScreen(requestPerm, back, startTab = 1)
                     Dest.HELP -> HelpScreen(back, helpTopic)

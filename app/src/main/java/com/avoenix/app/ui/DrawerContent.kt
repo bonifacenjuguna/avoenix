@@ -34,7 +34,7 @@ import com.avoenix.app.core.*
  * Home, Automate, Overlay and Settings are the bottom tabs, so they are not repeated here.
  */
 private val menuGroups: List<Pair<String, List<Dest>>> = listOf(
-    "Automate" to listOf(Dest.TEMPLATES, Dest.VARIABLES, Dest.SCHEDULES, Dest.NOTIFICATIONS, Dest.ANALYSIS),
+    "Automate" to listOf(Dest.TEMPLATES, Dest.VARIABLES, Dest.SCRIPTS, Dest.SCHEDULES, Dest.NOTIFICATIONS, Dest.ANALYSIS),
     "Capture and inspect" to listOf(Dest.CAPTURE, Dest.INSPECTOR, Dest.ACTIVITY),
     "Your data and safety" to listOf(Dest.PERMISSIONS, Dest.BACKUP),
     "More" to listOf(Dest.DEVELOPER, Dest.HELP, Dest.LEGAL)

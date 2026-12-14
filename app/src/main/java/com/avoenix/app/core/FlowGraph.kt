@@ -1,5 +1,7 @@
 package com.avoenix.app.core
 
+import com.avoenix.app.logic.Expr
+import com.avoenix.app.logic.Logic
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -150,6 +152,13 @@ data class FlowGraph(
         if (needsApp && w.targetPackage.isBlank()) out += FlowIssue(t.id, "Choose the app this flow works with.")
         else if (w.targetPackage.isNotBlank() && w.targetPackage !in supportedApps) out += FlowIssue(t.id, "The target app is not in Supported Apps.")
 
+        if (w.logic.isNotEmpty()) {
+            val formulas = nodes.mapNotNull { it.step }.filter { it.action == ActionType.SET_VAR }
+                .mapNotNull { FlowVars.split(it.target)?.second?.trimStart()?.takeIf { v -> v.startsWith("=") }?.substring(1) }
+            val used = Logic.usedBlocks(nodes.mapNotNull { it.condition }, formulas, w.logic)
+            Logic.blockIssues(w.logic, used).forEach { out += FlowIssue(null, it.message, it.blocking) }
+        }
+
         for (n in nodes) when (n.kind) {
             NodeKind.TRIGGER -> {
                 if ((n.trigger == TriggerType.ELEMENT_APPEARS || n.trigger == TriggerType.TEXT_DETECTED) && n.value.isBlank())
@@ -161,9 +170,7 @@ data class FlowGraph(
                 val c = n.condition
                 if (c == null) out += FlowIssue(n.id, "This condition is not configured.")
                 else {
-                    if (c.type.name.startsWith("VAR_")) { if (FlowVars.split(c.value) == null) out += FlowIssue(n.id, "Enter a variable name and the value to compare it with.") }
-                    else if (c.type != ConditionType.APP_ACTIVE && c.value.isBlank()) out += FlowIssue(n.id, "Enter the label or text to check.")
-                    if (c.type == ConditionType.APP_ACTIVE && c.value.isBlank() && w.targetPackage.isBlank()) out += FlowIssue(n.id, "Choose which app to check.")
+                    Logic.issues(c, w.targetPackage, w.logic).forEach { out += FlowIssue(n.id, it.message, it.blocking) }
                 }
                 if (next(n.id, 0) == null) out += FlowIssue(n.id, "Connect the Yes path of this condition.")
                 if (next(n.id, 1) == null) out += FlowIssue(n.id, "Nothing is connected to No, so the flow simply ends when this is false.", blocking = false)
@@ -175,7 +182,15 @@ data class FlowGraph(
                     ActionType.CLICK -> if (s.target.isBlank()) out += FlowIssue(n.id, "Enter the label, text or id of the element to click.")
                     ActionType.WAIT -> { val ms = s.target.toLongOrNull(); if (ms == null || ms < 0 || ms > 60_000) out += FlowIssue(n.id, "Wait must be a number of milliseconds from 0 to 60000.") }
                     ActionType.LAUNCH_APP -> if (s.target.isBlank() && w.targetPackage.isBlank()) out += FlowIssue(n.id, "Choose the app to launch.")
-                    ActionType.SET_VAR -> if (FlowVars.split(s.target) == null) out += FlowIssue(n.id, "Enter a variable name and a value, like count = 0.")
+                    ActionType.SET_VAR -> {
+                        val sp = FlowVars.split(s.target)
+                        if (sp == null) out += FlowIssue(n.id, "Enter a variable name and a value, like count = 0.")
+                        else if (sp.second.trimStart().startsWith("=")) {
+                            val f = Expr.parse(sp.second.trimStart().substring(1))
+                            if (!f.ok) out += FlowIssue(n.id, "Formula: " + (f.error ?: "not written correctly.") + (if (f.pos >= 0) " (at character ${f.pos + 1})" else ""))
+                            else Expr.calls(f.node!!).filter { call -> w.logic.none { it.name == call.name } }.forEach { out += FlowIssue(n.id, "Formula: @${it.name} is not set up in this flow.") }
+                        } else FlowVars.transformProblems(sp.second).forEach { out += FlowIssue(n.id, it) }
+                    }
                     ActionType.READ_TEXT -> { val sp = FlowVars.split(s.target); if (sp == null || sp.second.isBlank()) out += FlowIssue(n.id, "Enter the element to read and the variable to put its text in.") }
                     ActionType.READ_OCR -> if (!FlowVars.isValidName(s.target.substringBefore('=').trim())) out += FlowIssue(n.id, "Enter the variable to put the screen text in.")
                     else -> {}

@@ -67,9 +67,10 @@ object AutomationEngine {
         if (requireEnabledEngine && !Core.store.engineEnabled(Engine.AUTOMATION)) return if (!Core.store.appOn) "Avoenix is paused" else "Automation Engine is disabled"
         val needsA11y = w.allSteps().any { it.action in FlowGraph.A11Y_ACTIONS } || w.hasConditions() || (w.trigger != TriggerType.MANUAL && !w.trigger.system)
         if (needsA11y && AvoenixAccessibilityService.instance == null) return "Accessibility service is not connected"
-        if (w.targetPackage.isBlank() && needsA11y) return "Choose a target app"
+        if (w.targetPackage.isBlank() && needsA11y && !w.runsScript) return "Choose a target app"
         if (w.targetPackage.isNotBlank() && w.targetPackage !in Core.store.selectedApps) return "Target app is not in Supported Apps"
         if (!w.hasContent()) return "Flow has no steps"
+        if (w.runsScript) return com.avoenix.app.script.ScriptChecks.issues(w, Core.store.selectedApps).firstOrNull { it.blocking }?.message
         val g = w.graph
         if (g != null) return g.issues(w, Core.store.selectedApps).firstOrNull { it.blocking }?.message
         if (w.allSteps().any { it.action == ActionType.CLICK && it.target.isBlank() }) return "A click step has no target"
@@ -97,6 +98,7 @@ object AutomationEngine {
         CoreObserver.reset()
         Core.activeWorkflowId.value = w.id
         Core.log(Engine.AUTOMATION, "Started '${w.name}'")
+        if (w.runsScript) { runScriptFlow(w, null, onFinished); return }
         val interp = FlowInterpreter(
             AndroidDeviceIO(appCtx), RealTiming, CoreObserver, space = com.avoenix.app.vars.VarRepo.live(w),
             live = { list -> Core.liveRunVars.value = list.filter { it.origin != VarOrigin.SYSTEM }.map { Core.LiveVar(it.name, it.value, it.tainted || it.masked, it.scope != null) } }
@@ -123,6 +125,53 @@ object AutomationEngine {
             if (Core.activeWorkflowId.value == w.id) Core.activeWorkflowId.value = null
             val steps = interp.stepLog.toList()
             interp.clearVars()   // variables live only while a flow runs
+            Core.addRun(RunRecord(System.currentTimeMillis(), w.name, ok, detail, w.id, steps))
+            Core.log(Engine.AUTOMATION, "'${w.name}': $detail", if (ok) Severity.INFO else Severity.WARNING)
+            if (detail != "Cancelled") Haptics.play(appCtx, if (ok) Haptic.SUCCESS else Haptic.ERROR)
+            onFinished?.invoke(RunOutcome(true, ok, detail))
+        }
+    }
+
+    /**
+     * Runs a script from the Script tab on the real phone. It goes through the engine like any run, so the emergency stop, the
+     * run history and "one flow at a time" all apply. [w] must be the flow with the script switched on. Returns null when it
+     * started, or the reason it did not.
+     */
+    fun runScriptTest(w: Workflow, session: com.avoenix.app.script.ScriptSession): String? {
+        if (Core.activeWorkflowId.value != null) return "Another flow is running"
+        validate(w)?.let { return it }
+        CoreObserver.reset()
+        Core.activeWorkflowId.value = w.id
+        Core.log(Engine.AUTOMATION, "Started script of '${w.name}'")
+        runScriptFlow(w, session, null)
+        return null
+    }
+
+    private fun runScriptFlow(w: Workflow, given: com.avoenix.app.script.ScriptSession?, onFinished: ((RunOutcome) -> Unit)?) {
+        val sc = w.script ?: return
+        val session = given ?: com.avoenix.app.script.ScriptSession(w, sc, DebugMode.DEVICE)
+        session.liveVars = { list -> Core.liveRunVars.value = list.filter { it.origin != VarOrigin.SYSTEM }.map { Core.LiveVar(it.name, it.value, it.tainted || it.masked, it.scope != null) } }
+        val space = com.avoenix.app.vars.VarRepo.live(w)
+        val capMs = if (sc.limits.maxSeconds > 0) sc.limits.maxSeconds * 1000L else w.timeoutMs
+        job = scope.launch {
+            var ok = false
+            var detail = ""
+            var steps: List<StepResult> = emptyList()
+            session.job = coroutineContext[Job]
+            try {
+                withTimeout(capMs + 5_000L) {
+                    val o = com.avoenix.app.script.ScriptRunner.run(session, AndroidDeviceIO(appCtx), RealTiming, space, Core.store.selectedApps)
+                    ok = o.ok; detail = o.detail; steps = o.steps
+                }
+            } catch (e: TimeoutCancellationException) {
+                detail = "Timed out after ${capMs / 1000}s"
+            } catch (e: CancellationException) {
+                detail = "Cancelled"
+            } catch (e: Exception) {
+                detail = "Error: ${e.message}"
+            }
+            Core.liveRunVars.value = emptyList()
+            if (Core.activeWorkflowId.value == w.id) Core.activeWorkflowId.value = null
             Core.addRun(RunRecord(System.currentTimeMillis(), w.name, ok, detail, w.id, steps))
             Core.log(Engine.AUTOMATION, "'${w.name}': $detail", if (ok) Severity.INFO else Severity.WARNING)
             if (detail != "Cancelled") Haptics.play(appCtx, if (ok) Haptic.SUCCESS else Haptic.ERROR)

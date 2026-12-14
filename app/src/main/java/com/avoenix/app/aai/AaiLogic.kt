@@ -54,7 +54,7 @@ internal object LogicAnalyzer {
     private fun pkgOf(c: Condition, w: Workflow) = c.value.ifBlank { w.targetPackage }
 
     private fun condText(c: Condition, w: Workflow) =
-        if (c.type == ConditionType.APP_ACTIVE) "${c.type.label}: ${pkgOf(c, w).ifBlank { "(no app)" }}" else "${c.type.label}: \"${c.value}\""
+        if (c.type == ConditionType.APP_ACTIVE) "${c.type.label}: ${pkgOf(c, w).ifBlank { "(no app)" }}" else if (c.type == ConditionType.LOGIC || c.type == ConditionType.EXPR) com.avoenix.app.logic.Logic.title(c) else "${c.type.label}: \"${c.value}\""
 
     private fun existsKnown(f: Facts, lv: String): Known? {
         f.exists[lv]?.let { return it }
@@ -101,7 +101,7 @@ internal object LogicAnalyzer {
                 }
             }
             // what a variable holds is only known while the flow runs, so the analysis cannot say how these will go
-            ConditionType.VAR_EQUALS, ConditionType.VAR_CONTAINS, ConditionType.VAR_GREATER, ConditionType.VAR_LESS -> null
+            else -> null // variable checks, expressions and groups say nothing about the screen
         }
     }
 
@@ -120,7 +120,7 @@ internal object LogicAnalyzer {
                 else if (yes) Facts(f.exists, f.textEquals, f.textContains, k, f.notActive, p)
                 else Facts(f.exists, f.textEquals, f.textContains, f.active, f.notActive + (p to n), f.activePkg)
             }
-            ConditionType.VAR_EQUALS, ConditionType.VAR_CONTAINS, ConditionType.VAR_GREATER, ConditionType.VAR_LESS -> f
+            else -> f
         }
     }
 

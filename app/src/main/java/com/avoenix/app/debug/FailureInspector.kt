@@ -4,6 +4,7 @@ import com.avoenix.app.core.ActionType
 import com.avoenix.app.core.FailureMode
 import com.avoenix.app.core.FlowGraph
 import com.avoenix.app.core.FlowNode
+import com.avoenix.app.core.FlowVars
 import com.avoenix.app.core.Step
 
 /** A change the Failure Inspector can offer to make to the failing step. The screen applies it; nothing here touches a flow. */
@@ -181,11 +182,10 @@ object FailureInspector {
         return FailureReport(k, nodeId, detail, causes, emptyList(), emptyList(), fixes)
     }
 
-    private val PLACEHOLDER = Regex("\\{([A-Za-z][A-Za-z0-9_]{0,23})\\}")
 
     /** Names used as {name} in [text] that have no value yet. {time}, {date} and {app} are always set. */
     fun unsetPlaceholders(text: String, vars: VarView): List<String> =
-        if (!text.contains('{')) emptyList() else PLACEHOLDER.findAll(text).map { it.groupValues[1] }.filter { !vars.values.containsKey(it) }.distinct().toList()
+        if (!text.contains('{')) emptyList() else FlowVars.names(text).filter { !vars.values.containsKey(it) }.toList()
 
     /** The few labels on screen most like [target]: same words in another case, containing it, or a typo away. */
     fun nearMatches(target: String, labels: List<String>, max: Int = 3): List<String> {

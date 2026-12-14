@@ -42,7 +42,7 @@ Only apps you select are observed. Every flow has timeouts, limits and an emerge
 <td width="33%" valign="top">
 
 ### 🧩 Yours to shape
-A visual canvas with variables and conditions, schedules, triggers from the charger, Wi-Fi, Bluetooth and places, notification rules, and a floating overlay you can restyle.
+A visual canvas, a script editor (JavaScript, with permissions, limits and a debugger), variables and conditions, schedules, triggers from the charger, Wi-Fi, Bluetooth and places, notification rules, and a floating overlay you can restyle.
 
 </td>
 </tr>
@@ -316,6 +316,7 @@ branding/       logo, mascot and README artwork
 | [Smart Analysis](docs/SMART_ANALYSIS.md) | Conflict, logic, structure and dependency checks; rule catalogue |
 | [Backup format](docs/BACKUP_FORMAT.md) | The `.avx` format (including the signature on a shared flow) and how restore validates it |
 | [Security and lock](docs/SECURITY_AND_LOCK.md) | The app lock, protected flows, encryption on the device, the emergency stop |
+| [Scripting](docs/SCRIPTING.md) | The Script tab: JavaScript API, permissions, limits, debugger, steps to script, safety model |
 | [Triggers, variables and history](docs/FLOWS_TRIGGERS_VARIABLES.md) | Charger, Wi-Fi, Bluetooth and place triggers, variables, reading screen text, version history, widget |
 | [Sharing, backups and updates](docs/SHARING_BACKUPS_UPDATES.md) | Signed flow sharing and the safety review, automatic backups, the update check |
 | [Scheduler](docs/SCHEDULER.md) | How scheduled flows are planned, run and recorded |

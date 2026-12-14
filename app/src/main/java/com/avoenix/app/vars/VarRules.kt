@@ -157,15 +157,35 @@ object VarRules {
     fun test(op: FlowVars.Op, spec: String, vars: Map<String, String>, typeOf: (String) -> VarType?): Boolean {
         val (name, rawExpected) = FlowVars.split(spec) ?: return false
         val type = typeOf(name)
-        if (type == null || type == VarType.TEXT || type == VarType.NUMBER || op == FlowVars.Op.CONTAINS) return FlowVars.test(op, spec, vars)
+        val ordered = op == FlowVars.Op.GREATER || op == FlowVars.Op.LESS || op == FlowVars.Op.GREATER_EQ || op == FlowVars.Op.LESS_EQ || op == FlowVars.Op.BETWEEN
+        val equalish = op == FlowVars.Op.EQUALS || op == FlowVars.Op.NOT_EQUALS || op == FlowVars.Op.IN_LIST
+        if (type == null || type == VarType.TEXT || type == VarType.NUMBER || !(ordered || equalish)) return FlowVars.test(op, spec, vars)
         val a = normalise(type, vars[name].orEmpty())
-        val b = normalise(type, FlowVars.expand(rawExpected, vars))
+        val expected = FlowVars.expand(rawExpected, vars)
+        if (op == FlowVars.Op.IN_LIST) {
+            val items = FlowVars.list(expected).map { normalise(type, it) }
+            if (a.ok && a.value.isNotEmpty() && items.all { it.ok }) return items.any { it.value == a.value }
+            return FlowVars.test(op, spec, vars)
+        }
+        if (op == FlowVars.Op.BETWEEN) {
+            if (type == VarType.BOOLEAN) return false
+            val parts = expected.split("..")
+            if (parts.size != 2) return false
+            val lo = normalise(type, parts[0]); val hi = normalise(type, parts[1])
+            if (!(a.ok && lo.ok && hi.ok) || a.value.isEmpty() || lo.value.isEmpty() || hi.value.isEmpty()) return false
+            val x = minOf(lo.value, hi.value); val y = maxOf(lo.value, hi.value)
+            return a.value >= x && a.value <= y
+        }
+        val b = normalise(type, expected)
         val comparable = a.ok && b.ok && a.value.isNotEmpty() && b.value.isNotEmpty()
         return when (op) {
             FlowVars.Op.EQUALS -> if (comparable) a.value == b.value else FlowVars.test(op, spec, vars)
+            FlowVars.Op.NOT_EQUALS -> if (comparable) a.value != b.value else FlowVars.test(op, spec, vars)
             FlowVars.Op.GREATER -> type != VarType.BOOLEAN && comparable && a.value > b.value
             FlowVars.Op.LESS -> type != VarType.BOOLEAN && comparable && a.value < b.value
-            FlowVars.Op.CONTAINS -> FlowVars.test(op, spec, vars)
+            FlowVars.Op.GREATER_EQ -> type != VarType.BOOLEAN && comparable && a.value >= b.value
+            FlowVars.Op.LESS_EQ -> type != VarType.BOOLEAN && comparable && a.value <= b.value
+            else -> FlowVars.test(op, spec, vars)
         }
     }
 }

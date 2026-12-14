@@ -1,0 +1,63 @@
+# Pull request guard for releases and commit hygiene.
+#   release-version  when a PR changes versionCode/versionName, checks they only go UP, that CHANGELOG.md has an entry for the new
+#                    version, and that the release tool's consistency check still passes. (PRs that do not touch the version are left alone.)
+#   pr-title         enforces the commit style you already use: feat(x): ..., fix(x): ..., chore: ...
+name: Release readiness
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: readiness-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}      # passed as an env var, never pasted into the script
+        run: |
+          RE='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert|release)(\([a-z0-9._/-]+\))?!?: .{3,}'
+          if [[ "$TITLE" =~ $RE ]]; then echo "Title OK: $TITLE"; else
+            echo "::error::PR title must look like 'fix(scheduler): stop double alarms' or 'chore: update docs'. Got: $TITLE"; exit 1
+          fi
+
+  release-version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Check version bump
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          F=app/build.gradle.kts
+          code()  { grep -oP 'versionCode\s*=\s*\K[0-9]+' | head -1; }
+          vname() { grep -oP 'versionName\s*=\s*"\K[0-9]+\.[0-9]+\.[0-9]+' | head -1; }
+          OLD_CODE="$(git show "$BASE_SHA:$F" | code)";  NEW_CODE="$(code < $F)"
+          OLD_NAME="$(git show "$BASE_SHA:$F" | vname)"; NEW_NAME="$(vname < $F)"
+          echo "versionCode $OLD_CODE -> $NEW_CODE, versionName $OLD_NAME -> $NEW_NAME"
+          if [ "$OLD_CODE" = "$NEW_CODE" ] && [ "$OLD_NAME" = "$NEW_NAME" ]; then
+            echo "Version not changed by this PR: nothing to check."; echo "### Release readiness
+          This PR does not change the app version." >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          [ "$NEW_CODE" -gt "$OLD_CODE" ] || { echo "::error::versionCode must increase ($OLD_CODE -> $NEW_CODE). Android refuses to update to an equal or lower code."; exit 1; }
+          [ "$(printf '%s\n%s\n' "$OLD_NAME" "$NEW_NAME" | sort -V | tail -1)" = "$NEW_NAME" ] && [ "$OLD_NAME" != "$NEW_NAME" ] \
+            || { echo "::error::versionName must increase ($OLD_NAME -> $NEW_NAME)."; exit 1; }
+          grep -qE "^## \[?${NEW_NAME//./\\.}\]?" CHANGELOG.md \
+            || { echo "::error::CHANGELOG.md has no entry for $NEW_NAME. Add a '## [$NEW_NAME] - date' section."; exit 1; }
+          node tools/release/release.mjs check
+          echo "### Release readiness
+          Version $OLD_NAME (code $OLD_CODE) → **$NEW_NAME (code $NEW_CODE)**, CHANGELOG entry found, release data consistent. ✅" >> "$GITHUB_STEP_SUMMARY"

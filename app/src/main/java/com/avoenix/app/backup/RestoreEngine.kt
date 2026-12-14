@@ -169,6 +169,8 @@ class RestoreEngine(
                 if (item.status == FlowStatus.INVALID) { failed += "${item.parsed.name}: ${item.detail}"; continue }
                 val o = JSONObject(item.parsed.json)
                 if (!opts.keepEnabled) o.put("enabled", false)
+                // a script never arrives already allowed to do anything: its permissions are given again by the person who restored it
+                o.optJSONObject("scr")?.put("g", org.json.JSONArray())
                 when (action) {
                     FlowAction.IMPORT -> if (out.any { it.optString("id") == item.parsed.id }) { failed += "${item.parsed.name}: it already exists; choose Replace or Import as copy" } else { out += o; imported++ }
                     FlowAction.REPLACE -> {

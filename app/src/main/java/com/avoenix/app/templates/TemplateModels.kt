@@ -122,7 +122,8 @@ data class FlowTemplate(
         }
         return base.copy(
             id = newId, name = (name ?: base.name).trim().take(60).ifBlank { this.name }, enabled = false,
-            createdAt = 0L, modifiedAt = 0L, guarded = false, favorite = false, graph = fresh
+            createdAt = 0L, modifiedAt = 0L, guarded = false, favorite = false, graph = fresh,
+            script = base.script?.withoutGrants()
         )
     }
 

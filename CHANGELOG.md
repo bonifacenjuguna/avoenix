@@ -10,7 +10,84 @@ then publish a GitHub release with the APK attached. The README, checksums and w
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-10
+
+Two big things: the Advanced Logic Builder (combine checks, reuse them, and work values out; guide in [`docs/LOGIC.md`](docs/LOGIC.md)) and
+the **Scripting environment** (every flow can now be written as JavaScript; guide in [`docs/SCRIPTING.md`](docs/SCRIPTING.md)).
+
+### Scripting
+- **A third view in the flow editor.** Steps, Canvas and **Script**, at the far right. A flow keeps its steps and canvas and can also have a
+  script; *Runs this flow* chooses which one runs, and switching back loses nothing.
+- **A real coding space:** syntax colours that follow the theme, line numbers, current-line highlight, auto-indent, bracket and quote pairing,
+  suggestions for the API and your own names, a symbol bar above the keyboard, find and replace, go to line, tidy indentation, comment
+  toggle, text size, undo and redo (the top bar's buttons follow the tab).
+- **JavaScript** (Mozilla Rhino, interpreted): ES5 plus `let`, `const`, arrow functions and template strings. Python is listed but not
+  available, and the guide says why.
+- **The `av`, `vars` and `console` API** — 44 calls: look at the screen, tap and scroll, open apps, screenshots, messages, variables with
+  their types and rules, the same checks, expressions, formulas and `{placeholders}` the steps use, `sleep`, `stop`, `fail`.
+- **Run it three ways:** Simulate (pretend screen with the debugger's scenarios), Observe (real screen, nothing tapped) or On this phone
+  (through the Automation Engine, so the emergency stop and run history apply).
+- **Output panel:** Console (levels, timestamps, tap a line to jump to its source), Problems, Variables, Trace and Stats, with errors that
+  name the line.
+- **Debugger:** breakpoints by tapping line numbers, pause at the first line, continue, step over, step into, step out, the script's own
+  values while paused, `debugger;` statements.
+- **Checks as you type:** syntax, unknown names with "did you mean", permissions missing, loops with no exit, bad variable names, expressions
+  that do not parse, apps outside Supported Apps; plain-words messages for classes, `async`/`await`, `?.` and `??`.
+- **Write from my steps:** every step, condition and trigger becomes script, including steps several paths lead into (written once as a
+  function). The generated script is tested to do what the steps do. Going from script back to steps is not possible in general and is
+  documented.
+- **Examples:** 16 working scripts, each run in a simulation by the unit tests.
+- **Script library** (Menu → Automate → Scripts): save, search, star, edit, duplicate, try in a simulation, make a flow from a script, import and
+  export as plain `.js` files.
+- Script flows are seen by the safety review, scheduler, Smart Analysis and the Variables screen's usage list through what they do
+  (a script that taps "Pay now" is warned about, like a step would be).
+
+### Scripting safety
+- **Explicit permissions per script** (see the screen, tap and scroll, open apps, screenshots, messages, use variables, change shared
+  variables), checked at every call. A flow whose script needs one it does not have is flagged and will not switch on.
+- **Permissions never travel:** a script restored from a backup, taken from a template or imported comes with everything off.
+- **Limits:** operations, actions and time, with presets and fixed ceilings; code length, nesting, output, sleep, temporary variables and
+  memory growth are capped for everyone.
+- **A sandbox with no way out:** no Java access, no network, no files; `av`, `vars` and `console` are sealed; limits, permission errors,
+  `av.stop`, `av.fail` and the emergency stop cannot be caught by the script's own `try/catch`.
+- **A watchdog** abandons a run that will not stop, so one bad script cannot hold the engine.
+- Text read from the screen is hidden in the Console and Variables tabs until revealed, and refused by saved variables that do not allow it.
+  This is content matching, not tracking, and the guide says where it stops.
+- Taps and reads stay inside Supported Apps; password fields are never read.
+
+### Scripting limits to know about
+- Saved library scripts are not in `.avx` backups yet (a flow's own script is). Export them as `.js`.
+- Renaming a variable does not rewrite scripts.
+- No Python, no `await`, no classes or modules.
+
+### Added
+- **Condition groups** — join checks with *all of*, *any of*, *exactly one of* or *at least N of*, negate any of them, and nest groups inside groups.
+  An empty group counts as No and is flagged.
+- **Reusable logic blocks** — save a condition group or an expression once (Flow settings → Logic blocks) and use it in many places.
+  Expression blocks take values: `@inRange({n}, 1, 5)`. Blocks are saved with the flow, so they travel with backups, sharing and templates.
+  Circular blocks are refused.
+- **Eleven more variable comparisons** — does not equal, does not contain, starts with, ends with, at least, at most, between (numbers, dates and times),
+  one of, matches pattern, is empty, is not empty.
+- **Expressions** — `{count} > 3 and (status == "done" or contains({title}, "ok"))` as a condition, with arithmetic, text and time functions,
+  screen functions (`onScreen`, `screenText`, `appActive`) and a live check that says where a mistake is. *Try it* shows what it would do.
+- **Formulas** in *Set variable* — start the value with `=`, like `=({price|num} * {qty}) * 1.2` or `=if({n} > 3, "big", "small")`.
+- **Variable transformations** — `{name|trim|upper}`, `{price|num|round:2}`, `{date|addDays:7}` and 25 more, in any text that takes `{placeholders}`.
+  The value box offers the common ones as chips.
+- **Flow checker** understands all of it: bad expressions (with the character position), unknown blocks, wrong number of values, circles, unreadable
+  transforms, a condition that gives a number instead of Yes/No, and blocks nothing uses.
+- Unit tests for the engine (`LogicTest`), including limits and the "screen not available" rule.
+
+### Safety
+- A check that needs the screen counts as **No** when the accessibility service is not connected, even when negated.
+- Regular expressions have a length limit and a work budget, so a bad pattern cannot freeze a flow.
+- Formulas stay opt-in (`=`), so values like `2026-12-31` are never turned into arithmetic.
+- Values read from the screen stay marked as such through formulas, blocks and transforms.
+
 ### Changed
+- Variable renaming, usage lists, the debugger and Smart Analysis understand the new conditions and formulas.
+- Version 0.0.5 (code 7).
+
+### Changed (UI)
 - **Overlay notification** — when the overlay is turned off, the card that stays in the shade is now just one wide glowing *Turn on overlay* button (power icon, label, arrow) with no title or sentence around it. Collapsed and expanded show the same button.
 - **Master switch** (menu) is now a chunkier two-line tile: bigger badge with a soft halo, *Active* / *Paused* with a status line, and a full-size switch. It still gives a haptic tap when it resumes (click) or pauses (firmer).
 - **Add a step** sheet is redesigned: steps are grouped (Interact with the screen, Apps and timing, Remember values, Only if the screen shows, Only if a variable) in rounded blocks, each with an icon tile, a name and a one-line hint. Picking a step works as before.

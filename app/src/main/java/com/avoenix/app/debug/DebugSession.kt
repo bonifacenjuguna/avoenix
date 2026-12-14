@@ -278,7 +278,7 @@ class DebugSession(
 
     private fun needsTargetApp(n: FlowNode): Boolean = when (n.kind) {
         NodeKind.ACTION -> n.step?.action in FlowGraph.A11Y_ACTIONS
-        NodeKind.CONDITION -> n.condition?.type?.name?.startsWith("VAR_") == false
+        NodeKind.CONDITION -> n.condition?.let { com.avoenix.app.logic.Logic.needsScreen(it, flow.logic) } == true
         NodeKind.TRIGGER -> false
     }
 

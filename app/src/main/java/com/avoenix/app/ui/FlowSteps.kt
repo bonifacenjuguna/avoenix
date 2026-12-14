@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.avoenix.app.automation.AutomationEngine
 import com.avoenix.app.automation.SystemTriggers
 import com.avoenix.app.core.*
+import com.avoenix.app.logic.isLogic
 import com.avoenix.app.vars.VarRepo
 import com.avoenix.app.vars.VarUsage
 import java.util.UUID
@@ -84,10 +85,33 @@ internal fun ConditionType.phrase() = when (this) {
     ConditionType.TEXT_EQUALS -> "A text is exactly…"; ConditionType.TEXT_CONTAINS -> "A text contains…"; ConditionType.APP_ACTIVE -> "An app is in front"
     ConditionType.VAR_EQUALS -> "A variable equals…"; ConditionType.VAR_CONTAINS -> "A variable contains…"
     ConditionType.VAR_GREATER -> "A variable is greater than…"; ConditionType.VAR_LESS -> "A variable is less than…"
+    ConditionType.VAR_NOT_EQUALS -> "A variable does not equal…"; ConditionType.VAR_NOT_CONTAINS -> "A variable does not contain…"
+    ConditionType.VAR_STARTS_WITH -> "A variable starts with…"; ConditionType.VAR_ENDS_WITH -> "A variable ends with…"
+    ConditionType.VAR_GREATER_EQ -> "A variable is at least…"; ConditionType.VAR_LESS_EQ -> "A variable is at most…"
+    ConditionType.VAR_BETWEEN -> "A variable is between…"; ConditionType.VAR_IN_LIST -> "A variable is one of…"
+    ConditionType.VAR_MATCHES -> "A variable matches a pattern…"
+    ConditionType.VAR_EMPTY -> "A variable is empty"; ConditionType.VAR_NOT_EMPTY -> "A variable is not empty"
+    ConditionType.EXPR -> "An expression is true…"; ConditionType.LOGIC -> "A group of checks…"
+}
+
+/** The words between a variable and its value in the condition sentence. */
+private fun ConditionType.verb() = when (this) {
+    ConditionType.VAR_EQUALS -> "equals"; ConditionType.VAR_CONTAINS -> "contains"
+    ConditionType.VAR_GREATER -> "is greater than"; ConditionType.VAR_LESS -> "is less than"
+    ConditionType.VAR_NOT_EQUALS -> "does not equal"; ConditionType.VAR_NOT_CONTAINS -> "does not contain"
+    ConditionType.VAR_STARTS_WITH -> "starts with"; ConditionType.VAR_ENDS_WITH -> "ends with"
+    ConditionType.VAR_GREATER_EQ -> "is at least"; ConditionType.VAR_LESS_EQ -> "is at most"
+    ConditionType.VAR_BETWEEN -> "is between"; ConditionType.VAR_IN_LIST -> "is one of"
+    ConditionType.VAR_MATCHES -> "matches"; ConditionType.VAR_EMPTY -> "is empty"; ConditionType.VAR_NOT_EMPTY -> "is not empty"
+    else -> ""
+}
+
+private fun ConditionType.valueHint() = when (this) {
+    ConditionType.VAR_BETWEEN -> "10..20"; ConditionType.VAR_IN_LIST -> "a, b, c"; ConditionType.VAR_MATCHES -> "pattern"; else -> "a value"
 }
 
 private val ConditionType.isVar get() = name.startsWith("VAR_")
-private fun cleanName(s: String) = s.filter { it.isLetterOrDigit() || it == '_' }.take(24)
+internal fun cleanName(s: String) = s.filter { it.isLetterOrDigit() || it == '_' }.take(24)
 
 internal fun ActionType.phrase() = when (this) {
     ActionType.CLICK -> "Tap something"; ActionType.SCROLL_FORWARD -> "Scroll forward"; ActionType.SCROLL_BACKWARD -> "Scroll back"
@@ -106,12 +130,12 @@ private fun quoted(s: String) = "“$s”"
 // ----------------------------------------------------------------- the words
 
 @Composable
-private fun Plain(text: String) =
+internal fun Plain(text: String) =
     Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 3.dp))
 
 /** A changeable part of a sentence. Amber means it still needs a value. */
 @Composable
-private fun Word(text: String, warn: Boolean = false, onClick: () -> Unit) {
+internal fun Word(text: String, warn: Boolean = false, onClick: () -> Unit) {
     val c = if (warn) Semantic.warn(themeMode()) else MaterialTheme.colorScheme.primary
     Text(
         text, color = c, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
@@ -121,7 +145,7 @@ private fun Word(text: String, warn: Boolean = false, onClick: () -> Unit) {
 
 /** A word that opens a short menu of choices. */
 @Composable
-private fun <T> PickWord(
+internal fun <T> PickWord(
     text: String, options: List<T>, label: (T) -> String, warn: Boolean = false,
     extra: List<Pair<String, () -> Unit>> = emptyList(), onPick: (T) -> Unit
 ) {
@@ -146,7 +170,7 @@ private fun <T> PickWord(
 
 /** A word that opens a tiny dialog with one text field. */
 @Composable
-private fun TextWord(
+internal fun TextWord(
     value: String, placeholder: String, title: String, needed: Boolean, shown: String = quoted(value),
     numeric: Boolean = false, max: Int = 120, vars: List<String> = emptyList(), onValue: (String) -> Unit
 ) {
@@ -168,6 +192,14 @@ private fun TextWord(
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             vars.forEach { n -> AssistChip(onClick = { t = (t + "{" + n + "}").take(max) }, label = { Text(n) }) }
                         }
+                        if (t.endsWith("}")) {
+                            Text("Change how it looks (added to the last variable)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("trim", "upper", "lower", "title", "len", "num", "int", "round:2", "digits", "default:none").forEach { tr ->
+                                    AssistChip(onClick = { t = (t.dropLast(1) + "|" + tr + "}").take(max) }, label = { Text(tr.substringBefore(':')) })
+                                }
+                            }
+                        }
                     }
                 }
             },
@@ -178,7 +210,7 @@ private fun TextWord(
 }
 
 /** The variable names a step in [flow] can use: its own locals, the globals, names its steps already create, then the built-in ones. */
-private fun varChoices(flow: Workflow): List<String> {
+internal fun varChoices(flow: Workflow): List<String> {
     val globals = VarRepo.snapshot.globals.map { it.decl.name }
     val declared = flow.vars.map { it.name } + globals.filter { g -> flow.vars.none { it.name == g } }
     return (declared + FlowVars.SYSTEM.toList()).distinct()
@@ -186,7 +218,7 @@ private fun varChoices(flow: Workflow): List<String> {
 
 /** A word for a variable's name. It opens the list of variables this flow can use, with a box to type a new (temporary) one. */
 @Composable
-private fun VarWord(flow: Workflow, value: String, placeholder: String, onValue: (String) -> Unit) {
+internal fun VarWord(flow: Workflow, value: String, placeholder: String, onValue: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Word(if (value.isBlank()) placeholder else value, warn = value.isBlank()) { open = true }
     if (open) {
@@ -329,7 +361,7 @@ private fun NodeSentence(n: FlowNode, h: FlowHost) {
                 fun set(x: Condition) = h.onNode(n.copy(condition = x))
                 val type: @Composable (String) -> Unit = { t ->
                     PickWord(t, ConditionType.entries, { it.phrase() }) { nt ->
-                        set(c.copy(type = nt, value = if ((nt == ConditionType.APP_ACTIVE) != (c.type == ConditionType.APP_ACTIVE) || nt.isVar != c.type.isVar) "" else c.value))
+                        set(c.copy(type = nt, value = if ((nt == ConditionType.APP_ACTIVE) != (c.type == ConditionType.APP_ACTIVE) || nt.isVar != c.type.isVar || nt.isLogic != c.type.isLogic) "" else c.value))
                     }
                 }
                 Plain("If")
@@ -343,12 +375,22 @@ private fun NodeSentence(n: FlowNode, h: FlowHost) {
                         TextWord(c.value, "…", "Text", true) { set(c.copy(value = it)) }
                     }
                     ConditionType.APP_ACTIVE -> { AppWord(c.value, h, meta.targetPackage) { set(c.copy(value = it)) }; type("is in front") }
-                    ConditionType.VAR_EQUALS, ConditionType.VAR_CONTAINS, ConditionType.VAR_GREATER, ConditionType.VAR_LESS -> {
+                    ConditionType.EXPR -> {
+                        ExprWord(h.meta, c.value, "an expression", "Expression", true) { set(c.copy(value = it)) }
+                        type("is true")
+                    }
+                    ConditionType.LOGIC -> {
+                        Plain("these are true:")
+                        GroupWord(h.meta, c.value) { set(c.copy(value = it)) }
+                        type("change kind")
+                    }
+                    else -> {
                         val nm = c.value.substringBefore('=', ""); val ex = c.value.substringAfter('=', "")
                         Plain("the variable")
                         VarWord(h.meta, nm, "name") { set(c.copy(value = cleanName(it) + "=" + ex)) }
-                        type(when (c.type) { ConditionType.VAR_EQUALS -> "equals"; ConditionType.VAR_CONTAINS -> "contains"; ConditionType.VAR_GREATER -> "is greater than"; else -> "is less than" })
-                        TextWord(ex, "a value", "Value to compare with. {other} uses another variable.", true, vars = varChoices(h.meta)) { set(c.copy(value = nm + "=" + it)) }
+                        type(c.type.verb())
+                        if (c.type != ConditionType.VAR_EMPTY && c.type != ConditionType.VAR_NOT_EMPTY)
+                            TextWord(ex, c.type.valueHint(), "Value to compare with. {other} uses another variable.", true, vars = varChoices(h.meta)) { set(c.copy(value = nm + "=" + it)) }
                     }
                 }
             }
@@ -377,7 +419,12 @@ private fun NodeSentence(n: FlowNode, h: FlowHost) {
                         val nm = s.target.substringBefore('=', ""); val vl = s.target.substringAfter('=', "")
                         type("Set"); VarWord(h.meta, nm, "a variable") { set(s.copy(target = cleanName(it) + "=" + vl)) }
                         Plain("to")
-                        TextWord(vl, "a value", "Value. {other} uses another variable; {n}+1 counts up.", false, max = 120, vars = varChoices(h.meta)) { set(s.copy(target = nm + "=" + it)) }
+                        if (vl.trimStart().startsWith("=")) {
+                            ExprWord(h.meta, vl.trimStart().removePrefix("="), "a formula", "Formula", false) { set(s.copy(target = nm + "==" + it)) }
+                        } else {
+                            TextWord(vl, "a value", "Value. {other} uses another variable; {n}+1 counts up. Add |upper, |trim… after a name to change it.", false, max = 120, vars = varChoices(h.meta)) { set(s.copy(target = nm + "=" + it)) }
+                            if (vl.isBlank()) Word("or a formula") { set(s.copy(target = nm + "==")) }
+                        }
                     }
                     ActionType.READ_TEXT -> {
                         val nm = s.target.substringBefore('=', ""); val sel = s.target.substringAfter('=', "")
@@ -737,6 +784,19 @@ private fun ConditionType.hint() = when (this) {
     ConditionType.VAR_CONTAINS -> "The value includes a phrase"
     ConditionType.VAR_GREATER -> "The number is above a limit"
     ConditionType.VAR_LESS -> "The number is below a limit"
+    ConditionType.VAR_NOT_EQUALS -> "The value is different"
+    ConditionType.VAR_NOT_CONTAINS -> "The value leaves a phrase out"
+    ConditionType.VAR_STARTS_WITH -> "The value begins with a phrase"
+    ConditionType.VAR_ENDS_WITH -> "The value finishes with a phrase"
+    ConditionType.VAR_GREATER_EQ -> "The number reaches a limit"
+    ConditionType.VAR_LESS_EQ -> "The number stays within a limit"
+    ConditionType.VAR_BETWEEN -> "A number, date or time inside a range"
+    ConditionType.VAR_IN_LIST -> "The value is one of several"
+    ConditionType.VAR_MATCHES -> "The whole value fits a pattern"
+    ConditionType.VAR_EMPTY -> "Nothing has been stored in it"
+    ConditionType.VAR_NOT_EMPTY -> "Something has been stored in it"
+    ConditionType.EXPR -> "Write a true or false formula"
+    ConditionType.LOGIC -> "Combine checks with all, any, exactly one or at least N"
 }
 
 private fun ConditionType.icon(): ImageVector = when (this) {
@@ -749,6 +809,14 @@ private fun ConditionType.icon(): ImageVector = when (this) {
     ConditionType.VAR_CONTAINS -> Icons.Outlined.Search
     ConditionType.VAR_GREATER -> Icons.Outlined.ArrowUpward
     ConditionType.VAR_LESS -> Icons.Outlined.ArrowDownward
+    ConditionType.VAR_NOT_EQUALS, ConditionType.VAR_NOT_CONTAINS -> Icons.Outlined.Block
+    ConditionType.VAR_STARTS_WITH, ConditionType.VAR_ENDS_WITH, ConditionType.VAR_MATCHES -> Icons.Outlined.TextFields
+    ConditionType.VAR_GREATER_EQ -> Icons.Outlined.ArrowUpward
+    ConditionType.VAR_LESS_EQ -> Icons.Outlined.ArrowDownward
+    ConditionType.VAR_BETWEEN, ConditionType.VAR_IN_LIST -> Icons.Outlined.DragHandle
+    ConditionType.VAR_EMPTY, ConditionType.VAR_NOT_EMPTY -> Icons.Outlined.Search
+    ConditionType.EXPR -> Icons.Outlined.Search
+    ConditionType.LOGIC -> Icons.Outlined.AccountTree
 }
 
 /** One small heading and its options, as one rounded block with hairlines between the rows. */
@@ -790,7 +858,15 @@ private val interactSteps = listOf(ActionType.CLICK, ActionType.SCROLL_FORWARD, 
 private val appSteps = listOf(ActionType.LAUNCH_APP, ActionType.WAIT, ActionType.SCREENSHOT, ActionType.NOTIFY, ActionType.STOP)
 private val valueSteps = listOf(ActionType.SET_VAR, ActionType.READ_TEXT, ActionType.READ_OCR)
 private val screenChecks = listOf(ConditionType.ELEMENT_EXISTS, ConditionType.ELEMENT_MISSING, ConditionType.TEXT_EQUALS, ConditionType.TEXT_CONTAINS, ConditionType.APP_ACTIVE)
-private val variableChecks = listOf(ConditionType.VAR_EQUALS, ConditionType.VAR_CONTAINS, ConditionType.VAR_GREATER, ConditionType.VAR_LESS)
+private val variableChecks = listOf(
+    ConditionType.VAR_EQUALS, ConditionType.VAR_NOT_EQUALS, ConditionType.VAR_CONTAINS, ConditionType.VAR_NOT_CONTAINS,
+    ConditionType.VAR_STARTS_WITH, ConditionType.VAR_ENDS_WITH, ConditionType.VAR_EMPTY, ConditionType.VAR_NOT_EMPTY
+)
+private val rangeChecks = listOf(
+    ConditionType.VAR_GREATER, ConditionType.VAR_GREATER_EQ, ConditionType.VAR_LESS, ConditionType.VAR_LESS_EQ,
+    ConditionType.VAR_BETWEEN, ConditionType.VAR_IN_LIST, ConditionType.VAR_MATCHES
+)
+private val logicChecks = listOf(ConditionType.EXPR, ConditionType.LOGIC)
 
 /**
  * The step picker. Steps are grouped by what they do, most used first, with a one-line hint under each name, so the
@@ -810,6 +886,8 @@ internal fun AddStepSheet(onDismiss: () -> Unit, onPick: (NodeKind, Condition?, 
             OptionGroup("Remember values", options = valueSteps.map { actionOption(it, onPick) })
             OptionGroup("Only if the screen shows", "Splits the flow into Yes and No.", screenChecks.map { conditionOption(it, onPick) })
             OptionGroup("Only if a variable", "Splits the flow into Yes and No.", variableChecks.map { conditionOption(it, onPick) })
+            OptionGroup("Only if a number, range or pattern", options = rangeChecks.map { conditionOption(it, onPick) })
+            OptionGroup("Combine checks", "Several checks, or a formula, as one Yes or No.", logicChecks.map { conditionOption(it, onPick) })
         }
     }
 }

@@ -3,8 +3,8 @@ title: Open-source licenses
 summary: The open-source and third-party components inside Avoenix, with their licences.
 group: Open-source licenses
 order: 1
-version: 1.1
-updated: 2026-12-08
+version: 1.2
+updated: 2026-12-10
 ---
 # Open-source licenses
 
@@ -22,11 +22,14 @@ Avoenix is built on the work of others. Thank you. These are the components it d
 | AndroidX Credentials and credentials-play-services-auth | 1.3.0 | Apache 2.0 |
 | Google Identity `googleid` | 1.1.1 | Apache 2.0 |
 | kotlinx.coroutines (Android) | 1.8.1 | Apache 2.0 |
+| Mozilla Rhino, the JavaScript engine that runs scripts | 1.7.15 | Mozilla Public License 2.0 |
 | Kotlin standard library | with the Kotlin compiler | Apache 2.0 |
 | Poppins Medium, the lettering of screen titles | Poppins Project Authors | SIL Open Font License 1.1 |
 | Google Play services (through the Credentials library) | provided by Google Play | Google's own terms (not open source) |
 
 Read the full text of the [Apache License 2.0](/license-apache-2-0).
+
+Mozilla Rhino is included unmodified, as a library. Its source code is at https://github.com/mozilla/rhino and the Mozilla Public License 2.0 is at https://www.mozilla.org/MPL/2.0/. The licence covers Rhino's own files only; it does not apply to Avoenix's code.
 
 Poppins is copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins). It is licensed under the SIL Open Font License 1.1, which allows it to be bundled in apps. Its licence text is at https://openfontlicense.org.
 

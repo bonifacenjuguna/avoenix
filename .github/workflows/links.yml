@@ -1,0 +1,28 @@
+# Finds dead links in the documentation and the legal pages, every Monday and when docs change. Advisory: it reports, it does not block.
+name: Links
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  pull_request:
+    paths: ["**/*.md", "legal/**", ".github/workflows/links.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lychee:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: lycheeverse/lychee-action@v2
+        with:
+          args: >-
+            --no-progress --max-retries 2 --timeout 20 --accept 200,201,204,301,302,403,429
+            --exclude '^https?://localhost' --exclude '^mailto:' --exclude 'example\.(com|org)'
+            --exclude 'github\.com/.*/(issues|pull)/new'
+            './**/*.md' './legal/**/*.html'
+          fail: true

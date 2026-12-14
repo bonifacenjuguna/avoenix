@@ -1,0 +1,95 @@
+# Weekly "what is out of date?" report for the tooling and libraries, shown in the run summary and kept in ONE issue
+# ("Updates available") that is edited each week instead of creating a new one.
+# It looks at: the Gradle wrapper, Gradle library dependencies, and the Gradle/Node/Java versions the workflows use.
+# Dependabot (dependabot.yml) opens the actual update pull requests; this report is the overview and does not change any code.
+name: Outdated
+
+on:
+  schedule:
+    - cron: "11 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: true }
+      - run: chmod +x gradlew
+
+      - name: Gradle wrapper
+        id: wrapper
+        run: |
+          set -euo pipefail
+          CUR="$(grep -oP 'gradle-\K[0-9.]+(?=-(bin|all)\.zip)' gradle/wrapper/gradle-wrapper.properties)"
+          LATEST="$(curl -sSf https://services.gradle.org/versions/current | python3 -c 'import json,sys;print(json.load(sys.stdin)["version"])')"
+          echo "current=$CUR" >> "$GITHUB_OUTPUT"; echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+          if [ "$CUR" = "$LATEST" ]; then echo "line=Gradle wrapper: **$CUR** (latest)" >> "$GITHUB_OUTPUT"
+          else echo "line=Gradle wrapper: **$CUR** → **$LATEST** available (run \`./gradlew wrapper --gradle-version $LATEST\`)" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Library and plugin versions (Gradle Versions Plugin, applied from outside the project)
+        run: |
+          cat > /tmp/versions.init.gradle <<'GRADLE'
+          initscript {
+              repositories { gradlePluginPortal() }
+              dependencies { classpath 'com.github.ben-manes:gradle-versions-plugin:0.51.0' }
+          }
+          allprojects { apply plugin: com.github.benmanes.gradle.versions.VersionsPlugin }
+          GRADLE
+          ./gradlew --no-daemon --init-script /tmp/versions.init.gradle dependencyUpdates -Drevision=release -DoutputFormatter=plain || echo "dependencyUpdates failed"
+
+      - name: Workflow tool versions
+        id: tools
+        run: |
+          NODE_LTS="$(curl -sSf https://nodejs.org/dist/index.json | python3 -c 'import json,sys;print(next(r["version"] for r in json.load(sys.stdin) if r["lts"]))')"
+          USED_NODE="$(grep -rhoP 'node-version:\s*\K[0-9]+' .github/workflows | sort -u | tr '\n' ' ')"
+          USED_JAVA="$(grep -rhoP 'java-version:\s*\K[0-9]+' .github/workflows | sort -u | tr '\n' ' ')"
+          echo "node=Node in workflows: **${USED_NODE:-?}**, current LTS is **${NODE_LTS#v}**" >> "$GITHUB_OUTPUT"
+          echo "java=Java in workflows: **${USED_JAVA:-?}** (17 is what Android Gradle Plugin 8.x needs; newer needs a newer plugin)" >> "$GITHUB_OUTPUT"
+
+      - name: Build the report
+        id: report
+        run: |
+          {
+            echo "## Updates available"
+            echo
+            echo "- ${{ steps.wrapper.outputs.line }}"
+            echo "- ${{ steps.tools.outputs.node }}"
+            echo "- ${{ steps.tools.outputs.java }}"
+            echo
+            echo "### Libraries and plugins"
+            FOUND=0
+            for f in $(find . -path '*/build/dependencyUpdates/report.txt' | sort); do
+              if grep -q "later release versions" "$f"; then
+                FOUND=1; echo "\`${f#./}\`"; echo '```'
+                sed -n '/later release versions/,/^$/p;/Failed to determine/,$p' "$f" | head -80
+                echo '```'
+              fi
+            done
+            [ $FOUND -eq 0 ] && echo "Everything Gradle can see is up to date. ✅"
+            echo
+            echo "_Dependabot opens the update pull requests; patch updates merge themselves once CI is green. Run date: $(date -u +%F)_"
+          } > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ steps.wrapper.outputs.current }}" != "${{ steps.wrapper.outputs.latest }}" ] || [ "$FOUND" = "1" ]; then echo "outdated=true" >> "$GITHUB_OUTPUT"; else echo "outdated=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Create or update the "Updates available" issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITLE="Updates available"
+          NUM="$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title --jq "[.[]|select(.title==\"$TITLE\")][0].number // empty")"
+          if [ "${{ steps.report.outputs.outdated }}" = "true" ]; then
+            if [ -n "$NUM" ]; then gh issue edit "$NUM" --body-file report.md; echo "Updated issue #$NUM"
+            else gh issue create --title "$TITLE" --body-file report.md --label dependencies 2>/dev/null || gh issue create --title "$TITLE" --body-file report.md; fi
+          elif [ -n "$NUM" ]; then
+            gh issue close "$NUM" --comment "Everything is up to date now. ✅"
+          fi

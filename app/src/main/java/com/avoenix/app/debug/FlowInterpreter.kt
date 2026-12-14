@@ -1,6 +1,11 @@
 package com.avoenix.app.debug
 
 import com.avoenix.app.core.*
+import com.avoenix.app.logic.ExprEnv
+import com.avoenix.app.logic.Logic
+import com.avoenix.app.logic.LogicBlock
+import com.avoenix.app.logic.ScreenProbe
+import com.avoenix.app.logic.isLogic
 import com.avoenix.app.vars.VarRules
 import com.avoenix.app.vars.VarSpace
 import com.avoenix.app.vars.VarWrite
@@ -200,7 +205,7 @@ class FlowInterpreter(
         val w = flow ?: return@runCatching null
         when (node.kind) {
             NodeKind.CONDITION -> node.condition?.let { c ->
-                val pureVars = c.type.name.startsWith("VAR_")
+                val pureVars = !Logic.needsScreen(c, w.logic)
                 if (!pureVars && device.simulated) null
                 else if (evaluate(c, w)) "Would go Yes" else "Would go No"
             }
@@ -415,8 +420,20 @@ class FlowInterpreter(
             ActionType.STOP -> throw FlowStop("Stopped by flow step", true)
             ActionType.SET_VAR -> {
                 val (name, raw) = FlowVars.split(s.target) ?: throw FlowStop("Set variable needs a name and a value, like count=0", false, FailureKind.CONFIG)
-                val refs = placeholdersIn(raw)
-                put(name, FlowVars.resolve(raw, allVars(w)), if (refs.isEmpty()) VarOrigin.LITERAL else VarOrigin.COMPUTED, refs.any { screenDerived(it) })
+                if (raw.trimStart().startsWith("=")) {
+                    // a formula: =({a} + {b}) * 2, =upper({name}), =if({n} > 3, "big", "small"), =@total
+                    val src = raw.trimStart().substring(1)
+                    val (text, note) = Logic.value(src, LogicEnv(w))
+                    if (text == null) { varError = note; false }
+                    else {
+                        val used = Logic.varsInExpr(src, w.logic)
+                        val fromScreen = Logic.readsScreenText(src, w.logic) || used.any { screenDerived(it) || space?.isMasked(it) == true }
+                        put(name, text, VarOrigin.COMPUTED, fromScreen)
+                    }
+                } else {
+                    val refs = placeholdersIn(raw)
+                    put(name, FlowVars.resolve(raw, allVars(w)), if (refs.isEmpty()) VarOrigin.LITERAL else VarOrigin.COMPUTED, refs.any { screenDerived(it) })
+                }
             }
             ActionType.READ_TEXT -> {
                 val (name, selector) = FlowVars.split(s.target) ?: throw FlowStop("Read text needs a name and an element, like price=Total", false, FailureKind.CONFIG)
@@ -438,14 +455,42 @@ class FlowInterpreter(
     private fun typedTest(op: FlowVars.Op, spec: String, w: Workflow): Boolean =
         VarRules.test(op, spec, allVars(w)) { n -> space?.typeOf(n) }
 
+    /** What expressions, groups and blocks see while this flow runs: its variables, its blocks and (when connected) the screen. */
+    private inner class LogicEnv(private val w: Workflow) : ExprEnv {
+        private val view = allVars(w)
+        private val probe = object : ScreenProbe {
+            override fun exists(label: String) = device.elementExists(label)
+            override fun text(label: String) = device.elementText(label)
+            override fun activePackage() = device.activePackage()
+        }
+        override fun variable(name: String): String? = view[name]
+        override fun typeOf(name: String) = space?.typeOf(name)
+        override fun screen(): ScreenProbe? = if (device.connected()) probe else null
+        override fun block(name: String): LogicBlock? = w.logic.firstOrNull { it.name == name }
+        override fun leaf(c: Condition): Boolean {
+            val op = FlowVars.opOf(c.type)
+            if (op != null) return typedTest(op, c.value, w)
+            val v = FlowVars.expand(c.value, view)
+            return when (c.type) {
+                ConditionType.ELEMENT_EXISTS -> device.elementExists(v)
+                ConditionType.ELEMENT_MISSING -> !device.elementExists(v)
+                ConditionType.TEXT_EQUALS -> device.elementText(v) == v
+                ConditionType.TEXT_CONTAINS -> device.elementText(v)?.contains(v, true) == true
+                ConditionType.APP_ACTIVE -> device.activePackage() == (c.value.ifBlank { w.targetPackage })
+                else -> false
+            }
+        }
+    }
+
     private fun evaluate(c: Condition, w: Workflow): Boolean {
         // conditions on variables look at nothing on the screen, so they work without the accessibility service
-        when (c.type) {
-            ConditionType.VAR_EQUALS -> return typedTest(FlowVars.Op.EQUALS, c.value, w)
-            ConditionType.VAR_CONTAINS -> return typedTest(FlowVars.Op.CONTAINS, c.value, w)
-            ConditionType.VAR_GREATER -> return typedTest(FlowVars.Op.GREATER, c.value, w)
-            ConditionType.VAR_LESS -> return typedTest(FlowVars.Op.LESS, c.value, w)
-            else -> {}
+        val varOp = FlowVars.opOf(c.type)
+        if (varOp != null) return typedTest(varOp, c.value, w)
+        if (c.type.isLogic) {
+            // expressions and groups: a problem or an unavailable screen counts as No, and the log says which (never the values)
+            val r = Logic.evaluate(c, LogicEnv(w))
+            r.note?.let { addLog(StepResult("Check problem: $it", SKIPPED, 0L)) }
+            return r.value
         }
         if (!device.connected()) return false
         val v = x(w, c.value)
