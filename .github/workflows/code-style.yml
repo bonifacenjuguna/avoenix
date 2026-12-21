@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 10
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install ktlint
         run: |
           V=1.5.0
@@ -56,6 +56,6 @@ jobs:
           # Show the first findings as annotations on the files.
           head -20 ktlint.txt | sed -E 's#^([^:]+):([0-9]+):([0-9]+): (.*)#::warning file=\1,line=\2,col=\3::\4#' || true
           exit $CODE
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: ktlint-report, path: ktlint.xml, if-no-files-found: ignore, retention-days: 14 }

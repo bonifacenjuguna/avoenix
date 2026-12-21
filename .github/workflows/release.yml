@@ -65,11 +65,11 @@ jobs:
           echo "DIST_BRANCH=$DB" >> "$GITHUB_ENV"
           echo "Distribution repository $RELEASES_REPO is public, writable and on branch $DB."
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.BRANCH }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 20 }
 
       - name: Find the Android SDK tools
